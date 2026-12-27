@@ -19,7 +19,7 @@ from .sources import TBILISI_TIME, Notice
 CACHE_SECONDS = 300
 ONGOING_HOURS = 24  # how long a notice without an end time is believed
 STALE_SECONDS = 24 * 3600  # how old a list may be shown when the supplier does not answer
-MAX_ROWS = 5
+MAX_ROWS = 30  # all that are announced, unless there is a flood of them
 
 cache: dict[tuple[str, str], tuple[float, list[Notice]]] = {}
 locks: dict[tuple[str, str], threading.Lock] = {}

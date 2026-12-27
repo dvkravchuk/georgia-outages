@@ -150,7 +150,7 @@ def parse_socar(data: dict, city: str) -> list[Notice]:
     for g in data["items"]:
         title = " ".join((g.get("title") or "").split())
         note = (g.get("detail") or {}).get("notificationDescription") or g.get("description") or ""
-        head = re.match(rf"(?:{city}(?:\s+მუნიციპალიტეტი)?|{genitive(city)}\s+მუნიციპალიტეტი)(?![ა-ჿ])\s*[:;.,\-–]?\s*", title)
+        head = re.match(rf"(?:აჭარა[\s,]+)?(?:ქალაქი\s+|ქ\.\s*)?(?:{city}(?:\s+მუნიციპალიტეტი)?|{genitive(city)}\s+მუნიციპალიტეტი)(?![ა-ჿ])\s*[:;.,\-–]?\s*", title)
         if g.get("isDeactivated") or not (head or re.search(rf"(?<![ა-ჿ]){genitive(city)} მუნიციპალიტეტ", note)):
             continue
         rest = (title[head.end():] if head else title).strip(" .")
@@ -164,11 +164,26 @@ def parse_socar(data: dict, city: str) -> list[Notice]:
     return notices
 
 
+SOCAR_DAYS = 3  # it lists the latest first, only roughly in order, so read well past today
+SOCAR_PAGES = 10
+
+
 def socar(city: str) -> list[Notice]:
-    query = urllib.parse.urlencode({"PageIndex": 1, "PageSize": 100, "searchText": city})
-    data = http(f"https://utilixwebapi.azurewebsites.net/api/Outage/GetOutagesWithPaging?{query}",
-                headers={"Origin": "https://mygas.ge", "Referer": "https://mygas.ge/"})
-    return parse_socar(data, city)
+    until, notices = proxies.deadline(), []
+    for page in range(1, SOCAR_PAGES + 1):  # 15 to a page, whatever PageSize says
+        query = urllib.parse.urlencode({"PageIndex": page, "PageSize": 100, "searchText": city})
+        try:
+            data = http(f"https://utilixwebapi.azurewebsites.net/api/Outage/GetOutagesWithPaging?{query}",
+                        headers={"Origin": "https://mygas.ge", "Referer": "https://mygas.ge/"}, until=until)
+        except Exception as problem:
+            if page == 1:
+                raise
+            return Partial(notices, f"page {page}: {problem}")
+        notices += parse_socar(data, city)
+        starts = [when(g.get("start")) or 0 for g in data["items"]]
+        if not data.get("hasNext") or not starts or min(starts) < time.time() - SOCAR_DAYS * 24 * 3600:
+            return notices
+    return Partial(notices, f"only its latest {SOCAR_PAGES} pages were read")
 
 
 # --- UWSC: water outside Tbilisi and Adjara -------------------------------------------
@@ -287,7 +302,7 @@ def parse_telasi(data: dict) -> list[Notice]:
 
 def telasi(_city: str) -> list[Notice]:
     return parse_telasi(http("https://app.telasi.ge/api/view/telasi/getPoweroutages",
-                             {"contentType": "poweroutage", "searchText": "", "perPage": 30}, {"lang": "ka"}))
+                             {"contentType": "poweroutage", "searchText": "", "perPage": 100}, {"lang": "ka"}))
 
 
 # --- Who serves whom -----------------------------------------------------------------------------

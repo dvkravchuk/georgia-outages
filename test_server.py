@@ -141,6 +141,43 @@ class Outages(unittest.TestCase):
             self.assertEqual((power["status"], "errors" in power), (wanted, wanted == "unknown"))
             self.assertEqual(any(name == "Energo-Pro" for name, _ in server.cache), wanted != "unknown")
 
+    def test_socar_titles_with_a_region_or_the_word_city(self):
+        for title, count in (("ქალაქი ბათუმი: პუშკინის ქ.", 1), ("აჭარა ბათუმი პუშკინის ქ.", 1), ("ქ. ბათუმი: პუშკინის ქ.", 1),
+                             ("ოზურგეთი ბათუმის ქუჩა", 0)):
+            notices = sources.parse_socar({"items": [{"title": title}]}, "ბათუმი")
+            self.assertEqual([[s.street for s in n.spots] for n in notices], [["პუშკინის ქ"]] * count)
+
+    def test_all_announced_days_and_all_socar_pages(self):
+        def item(days):
+            start = datetime.now(TBILISI_TIME) + timedelta(days=days)
+            return {"title": "ბათუმი: პუშკინის ქ.", "type": "Planned", "start": start.isoformat(), "end": (start + timedelta(hours=5)).isoformat()}
+        pages, read = [[item(d) for d in (9, 8, 7, 6)], [item(d) for d in (5, 4, 3)], [item(d) for d in (-8, -9)], [item(2)]], []
+        broken = 0
+
+        def answer(url, *_args, **_kwargs):
+            if "azure" not in url:
+                return fake(url)
+            read.append(int(url.split("PageIndex=")[1].split("&")[0]))
+            if read[-1] == broken:
+                raise TimeoutError
+            return {"items": pages[min(read[-1], len(pages)) - 1], "hasNext": True}
+        with patch.object(sources, "http", answer):
+            gas = json.loads(server.check_outages("Батуми", "Пушкина 141"))["gas"]
+        self.assertEqual((gas["status"], len(gas["outages"]), read), ("outage", 7, [1, 2, 3]))  # stops at a page of old ones
+        self.assertEqual([o["start"] for o in gas["outages"]], sorted(o["start"] for o in gas["outages"]))
+        self.assertNotIn("more", gas)
+        server.cache.clear()
+        broken = 2  # what the first page told is kept
+        with patch.object(sources, "http", answer):
+            read.clear()
+            gas = json.loads(server.check_outages("Батуми", "Пушкина 141"))["gas"]
+        self.assertEqual((gas["status"], len(gas["outages"]), gas["failed"]), ("outage", 4, ["SOCAR"]))
+        broken = 0
+        pages[:], read[:] = [[item(1)]], []
+        with patch.object(sources, "http", answer):
+            gas = json.loads(server.check_outages("Батуми", "Руставели 5"))["gas"]
+        self.assertEqual((gas["status"], len(read)), ("unknown", sources.SOCAR_PAGES))
+
     def test_unclear_addresses(self):
         answer = self.ask("Батуми", "Химшиашвили 7")
         self.assertEqual((answer["error"], len(answer["options"])), ("ambiguous_street", 2))
