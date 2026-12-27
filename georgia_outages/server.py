@@ -11,9 +11,9 @@ from datetime import datetime
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
-import sources
-from places import MAYBE, NO, YES, Address, AddressError, find_address, spot_fits, street_fits
-from sources import TBILISI_TIME, Notice
+from . import sources
+from .places import MAYBE, NO, YES, Address, AddressError, find_address, spot_fits, street_fits
+from .sources import TBILISI_TIME, Notice
 
 CACHE_SECONDS = 300
 ONGOING_HOURS = 24  # how long a notice without an end time is believed

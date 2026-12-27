@@ -1,9 +1,8 @@
 # georgia-outages
 
-MCP-сервер: есть ли по адресу в Грузии отключения света, газа и воды, текущие и объявленные.
-Адрес можно писать по-русски, по-английски или по-грузински. Ключи и ИИ не нужны.
+MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
-Один инструмент: `check_outages(city, street, house, village)`.
+One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. Answers are short and in Russian:
 
 ```
 > Батуми, Пушкина 141
@@ -13,43 +12,41 @@ MCP-сервер: есть ли по адресу в Грузии отключе
 Вода: нет данных, «Батумис Цкали» не подключён, горячая линия 1152
 ```
 
-## Запуск
+## Run
 
-Проверка на своём сервере (Python 3.10+):
+In MCPHub or any other MCP client (needs [uv](https://docs.astral.sh/uv/)):
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python server.py Батуми "Пушкина 141"
+```json
+{ "georgia-outages": { "command": "uvx", "args": ["--from", "git+https://github.com/dvkravchuk/georgia-outages", "georgia-outages"] } }
 ```
 
-В Docker рядом с MCP Hub: перенесите сервис из `docker-compose.yml` в compose-файл хаба и запустите
-`docker compose up -d --build georgia-outages`. В хабе добавьте сервер типа `streamable-http`
-с адресом `http://georgia-outages:8000/mcp`. Порт наружу не открывается, своей авторизации у сервера нет.
+Check one address from the terminal:
 
-Без Docker: `.venv/bin/python server.py` работает по stdio, `server.py --http` по HTTP.
+```sh
+uvx --from git+https://github.com/dvkravchuk/georgia-outages georgia-outages Батуми "Пушкина 141"
+```
 
-## Откуда данные
+`georgia-outages --http` serves streamable HTTP on `127.0.0.1:8000/mcp` (`HOST` and `PORT` change that). It has no authorization of its own.
 
-| | Свет | Газ | Вода |
+Tests: `uv run python -m unittest`.
+
+## Sources
+
+| | Power | Gas | Water |
 |---|---|---|---|
-| Тбилиси | Telasi, Energo-Pro | нет | GWP |
-| Батуми и Аджария | Energo-Pro | SOCAR | нет |
-| Рустави, Мцхета, Гардабани | Energo-Pro | SOCAR | нет |
-| Остальные города | Energo-Pro | SOCAR | UWSC |
+| Tbilisi | Telasi, Energo-Pro | – | GWP |
+| Batumi and Adjara | Energo-Pro | SOCAR | – |
+| Rustavi, Mtskheta, Gardabani | Energo-Pro | SOCAR | – |
+| Other towns | Energo-Pro | SOCAR | UWSC |
 
-Это открытые, но неофициальные API сайтов поставщиков: они могут измениться. Ответы хранятся 5 минут.
-GWP отвечает только на запросы из Грузии.
+## Limits
 
-## Как понимается адрес
+- The sources are the suppliers' own site endpoints and can change without notice. "Не отвечает" means a supplier is silent, not that there are no outages.
+- GWP is reported to answer only from Georgia.
+- Streets of Tbilisi, Batumi, Kutaisi, Rustavi, Zugdidi, Gori, Poti and Telavi come from a built-in directory. Elsewhere names are compared by sound.
+- "Совпадение неточное" marks a possible match and quotes the notice.
+- Answers are cached for 5 minutes.
 
-- В Тбилиси, Батуми, Кутаиси, Рустави, Зугдиди, Гори, Поти и Телави улица ищется в справочнике OpenStreetMap.
-- В остальных местах название сравнивается по звучанию.
-- «Совпадение неточное» значит, что объявление может касаться адреса. Рядом его текст.
-- «Не отвечает» не значит, что отключений нет.
+## Street data
 
-Тесты: `python -m unittest`.
-
-## Данные улиц
-
-`streets.json`: © участники OpenStreetMap, лицензия [ODbL 1.0](https://www.openstreetmap.org/copyright).
-Подборку составил [gatishva-bot](https://github.com/dispbd/gatishva-bot).
+`georgia_outages/streets.json`: © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright), compiled by [gatishva-bot](https://github.com/dispbd/gatishva-bot).

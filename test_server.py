@@ -4,10 +4,9 @@ import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
-import server
-import sources
-from places import MAYBE, NO, YES, AddressError, Spot, find_address, spot_fits
-from sources import TBILISI_TIME
+from georgia_outages import server, sources
+from georgia_outages.places import MAYBE, NO, YES, AddressError, Spot, find_address, spot_fits
+from georgia_outages.sources import TBILISI_TIME
 
 NOW = datetime.now(TBILISI_TIME)
 

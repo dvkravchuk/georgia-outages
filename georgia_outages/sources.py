@@ -11,7 +11,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from places import MAYBE, NO, YES, Spot, genitive, join_houses, village_spot
+from .places import MAYBE, NO, YES, Spot, genitive, join_houses, village_spot
 
 TBILISI_TIME = timezone(timedelta(hours=4))
 MONTHS = "იანვ თებე მარტ აპრი მაის ივნი ივლი აგვი სექტ ოქტო ნოემ დეკე".split()
