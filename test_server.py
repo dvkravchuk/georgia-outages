@@ -142,7 +142,8 @@ class Proxies(unittest.TestCase):
         proxies.last_good = None
         self.asked = []
         for target in (patch.object(proxies, "PAUSE", 0.01), patch.object(proxies, "TOTAL_SECONDS", 3),
-                       patch.object(proxies, "TRY_SECONDS", 0.5), patch.object(proxies, "STAGGER", 0.2)):
+                       patch.object(proxies, "TRY_SECONDS", 0.5), patch.object(proxies, "STAGGER", 0.2),
+                       patch.object(proxies, "DIRECT_STAGGER", 0.2)):
             target.start()
             self.addCleanup(target.stop)
 
@@ -211,6 +212,24 @@ class Proxies(unittest.TestCase):
         self.assertNotIn("secret", str(caught.exception))
         self.assertNotIn("127.0.0.1", str(caught.exception))
         self.assertIn("HTTP 404", str(caught.exception))
+
+    def direct(self, *answers):
+        with patch.dict(os.environ, {"no_proxy": "*", "GEORGIA_PROXIES": "127.0.0.1:1"}):
+            return sources.http(f"http://{self.proxy('site', *answers)}/", {})
+
+    def test_other_suppliers_are_tried_again_too(self):
+        for answers in ((500, 200), (404, 503, 200), ("junk", 200), ("hang", 200)):
+            self.asked.clear()
+            proxies.last_good = "http://kept:1"
+            self.assertEqual(self.direct(*answers), {"data": [1]})
+            self.assertEqual(len(self.asked), len(answers))
+            self.assertEqual(proxies.last_good, "http://kept:1")
+
+    def test_other_suppliers_are_not_asked_for_ever(self):
+        with self.assertRaises(proxies.NoAnswer) as caught:
+            self.direct(500)
+        self.assertEqual(len(self.asked), proxies.DIRECT_TRIES)
+        self.assertIn("HTTP 500", str(caught.exception))
 
     def test_setting(self):
         for text, wanted in (("", [None]), (" 1.2.3.4:80\nhttp://u:p@h:1, direct 1.2.3.4:80", ["http://1.2.3.4:80", "http://u:p@h:1", "direct"])):

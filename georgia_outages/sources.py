@@ -29,15 +29,12 @@ class Notice:
 
 
 def http(url: str, body: dict | None = None, headers: dict | None = None, georgian: bool = False, until: float | None = None):
-    """georgian: the site answers only to Georgia, so go through GEORGIA_PROXIES and keep trying."""
+    """Every request is tried again if it fails. georgian: the site answers only to Georgia, so go through GEORGIA_PROXIES."""
     request = urllib.request.Request(
         url, data=json.dumps(body).encode() if body is not None else None,
         headers={"User-Agent": "georgia-outages-mcp/1.0", "Accept": "application/json",
                  "Content-Type": "application/json; charset=UTF-8", **(headers or {})})
-    if georgian:
-        return proxies.fetch(request, until)
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.loads(response.read())
+    return proxies.fetch(request, until, georgian)
 
 
 def clean(markup: str) -> str:

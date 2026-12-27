@@ -63,6 +63,8 @@ Energo-Pro and GWP are reported to answer only to Georgian IP addresses. If the 
 
 How it tries: the proxy that worked last goes first. If it has not answered in 1.5 seconds, the next one is started beside it, and so on round the list, at most 3 connections per proxy. The first good answer wins and the rest are dropped. After a 404, 502, 503 or 504 the same proxy gets up to 3 tries, because Energo-Pro itself sometimes answers 404. After 50 seconds without an answer the supplier is reported in `failed`.
 
+The other suppliers are asked without these proxies, and also more than once: at most 4 tries within 50 seconds. A second try starts beside the first after 7 seconds of silence, or 1, 2 and 4 seconds after a failure.
+
 To check a proxy, run this from the server; it should print 200:
 
 ```sh

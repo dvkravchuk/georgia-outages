@@ -1,4 +1,4 @@
-"""Requests to sites that answer only to Georgia: several proxies at once, the first answer wins."""
+"""Requests that are tried again. Sites that answer only to Georgia: several proxies at once, the first answer wins."""
 from __future__ import annotations
 
 import json
@@ -15,6 +15,8 @@ TRY_SECONDS = 20  # free proxies often accept a connection only after several se
 STAGGER = 1.5  # no answer for this long: start one more connection beside the others
 PER_PROXY = 3  # connections at once through one proxy
 SAME_PROXY_TRIES = 3
+DIRECT_TRIES = 4  # without a proxy; these sites usually answer in 1 to 5 seconds
+DIRECT_STAGGER = 7
 PAUSE = 0.5
 PASSING = (404, 502, 503, 504)  # some of Energo-Pro's own backends answer 404
 
@@ -70,10 +72,10 @@ def reason(problem: Exception) -> str:
     return f"proxy refused with {refused[1]}" if refused else type(problem).__name__
 
 
-def visit(request, way: str | None, until: float, done: threading.Event, results: queue.SimpleQueue) -> None:
+def visit(request, way: str | None, tries: int, until: float, done: threading.Event, results: queue.SimpleQueue) -> None:
     """One connection's work: puts (way, answer, None) or (way, None, reasons) in the results."""
     reasons = []
-    for _ in range(SAME_PROXY_TRIES):
+    for _ in range(tries):
         try:
             return results.put((way, once(request, way, until, done), None))
         except Exception as problem:  # a proxy may fail in any way
@@ -85,36 +87,47 @@ def visit(request, way: str | None, until: float, done: threading.Event, results
     results.put((way, None, reasons))
 
 
-def fetch(request: urllib.request.Request, until: float | None = None):
+def fetch(request: urllib.request.Request, until: float | None = None, georgian: bool = True):
+    """georgian: through GEORGIA_PROXIES, again and again until the deadline.
+    Otherwise over the usual connection, at most DIRECT_TRIES times, waiting longer after each failure."""
     global last_good
     until = until or deadline()
-    ways = routes()
-    if last_good in ways:
+    ways = routes() if georgian else [None]
+    stagger = STAGGER if georgian else DIRECT_STAGGER
+    if georgian and last_good in ways:
         ways.remove(last_good)
         ways.insert(0, last_good)
     reasons: dict[str, None] = {}  # in order, without repeats
     running = dict.fromkeys(ways, 0)
     results: queue.SimpleQueue = queue.SimpleQueue()
     done = threading.Event()  # tells the slower connections to stop
-    started = 0
+    started, next_start = 0, 0.0
     try:
         while (now := time.monotonic()) < until:
-            way = ways[started % len(ways)]
-            if running[way] < PER_PROXY:
-                running[way] += 1
-                threading.Thread(target=visit, args=(request, way, until, done, results), daemon=True).start()
-            started += 1
+            more = georgian or started < DIRECT_TRIES
+            if more and now >= next_start:
+                way = ways[started % len(ways)]
+                if running[way] < PER_PROXY:
+                    running[way] += 1
+                    tries = SAME_PROXY_TRIES if georgian else 1
+                    threading.Thread(target=visit, args=(request, way, tries, until, done, results), daemon=True).start()
+                started += 1
+                next_start = now + stagger
+                continue
+            if not more and not any(running.values()):
+                break
             try:
-                way, answer, failed = results.get(timeout=min(STAGGER, until - now))
+                way, answer, failed = results.get(timeout=(min(next_start, until) if more else until) - now)
             except queue.Empty:
                 continue
             if failed is None:
-                last_good = way
+                if georgian:
+                    last_good = way
                 return answer
             running[way] -= 1
             reasons.update(dict.fromkeys(failed))
-            if started >= len(ways):
-                time.sleep(PAUSE)
-        raise NoAnswer(f"{len(ways)} connection(s), no answer in time: {', '.join(reasons) or 'timeout'}")
+            pause = PAUSE * 2 ** started if not georgian else PAUSE if started >= len(ways) else 0
+            next_start = time.monotonic() + pause
+        raise NoAnswer(f"{len(ways)} connection(s), no good answer: {', '.join(reasons) or 'timeout'}")
     finally:
         done.set()
