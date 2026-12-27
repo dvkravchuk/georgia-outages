@@ -1,0 +1,6 @@
+# Add this service to the compose file of your MCP hub: no port is published,
+# only containers of the same Docker network can reach it.
+services:
+  georgia-outages:
+    build: .
+    restart: unless-stopped
