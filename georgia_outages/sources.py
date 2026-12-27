@@ -7,6 +7,7 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -26,6 +27,14 @@ class Notice:
     text: str  # Georgian, for the reader to judge a doubtful match
     whole: int = NO  # does it cover the whole city?
     note: str = ""  # longer wording that may name streets the title does not
+
+
+class Partial(list):
+    """Notices from a list that may lack some."""
+
+    def __init__(self, notices: list[Notice], why: str):
+        super().__init__(notices)
+        self.why = why
 
 
 def http(url: str, body: dict | None = None, headers: dict | None = None, georgian: bool = False, until: float | None = None):
@@ -100,11 +109,38 @@ def parse_energo(data: dict, city: str) -> list[Notice]:
     return notices
 
 
+ENERGO_LIMIT = 100  # the most it lists for one search, the latest start first; there are no further pages
+ENERGO_HOURS = 24  # no outage in its lists lasts this long, so a list that goes back this far holds all that go on now
+ENERGO_NEARBY = {"ბათუმი": ["ხელვაჩაურ"]}  # service centres that also file parts of the city
+
+
 def energo(city: str) -> list[Notice]:
-    data = http("https://my.energo-pro.ge/owback/searchAlerts", {"search": ""}, georgian=True)
-    if not data.get("data"):  # it covers most of the country, so an empty list is a fault
-        raise ValueError("empty list")
-    return parse_energo(data, city)
+    until = proxies.deadline()  # one for all requests
+
+    def ask(text: str) -> list[dict] | Exception:
+        try:
+            return http("https://my.energo-pro.ge/owback/searchAlerts", {"search": text}, georgian=True, until=until).get("data") or []
+        except Exception as problem:
+            return problem
+
+    def reaches_back(found: list[dict] | Exception) -> bool:
+        if isinstance(found, Exception) or not found:
+            return False
+        starts = [when(a.get("disconnectionDate")) or time.time() for a in found]
+        return len(found) < ENERGO_LIMIT or min(starts) < time.time() - ENERGO_HOURS * 3600
+
+    # The search goes by the service centre. Not every town has its own, so the list for all of them is read too.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        everything, own, *nearby = answers = list(pool.map(ask, ["", city, *ENERGO_NEARBY.get(city, [])]))
+    failures = [a for a in answers if isinstance(a, Exception)]
+    lists = [a for a in answers if not isinstance(a, Exception)]
+    if not any(lists):  # it covers most of the country, so an empty list is a fault
+        raise failures[0] if failures else ValueError("empty list")
+    different = {json.dumps(a, sort_keys=True): a for found in lists for a in found}
+    notices = parse_energo({"data": list(different.values())}, city)
+    if reaches_back(everything) or (reaches_back(own) and all(found == [] or reaches_back(found) for found in nearby)):
+        return notices
+    return Partial(notices, str(failures[0]) if failures else f"only its latest {ENERGO_LIMIT} notices could be read")
 
 
 # --- SOCAR: gas outside Tbilisi -----------------------------------------------------

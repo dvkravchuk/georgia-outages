@@ -87,7 +87,8 @@ Free proxies come and go, so list several. The requests are public and encrypted
 
 - The sources are the suppliers' own site endpoints and can change without notice. `unknown` never means that there are no outages.
 - Streets of Tbilisi, Batumi, Kutaisi, Rustavi, Zugdidi, Gori, Poti and Telavi come from a built-in directory. Elsewhere names are compared by sound.
-- Answers are cached for 5 minutes.
+- Energo-Pro lists at most 100 notices per search, the latest start first. So it is asked for the city as well as for everything. If the lists still do not go back 24 hours, the status is `unknown` instead of `clear`.
+- Answers are cached for 5 minutes, in memory, per supplier and city.
 
 ## Street data
 

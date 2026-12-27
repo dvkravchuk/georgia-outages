@@ -41,6 +41,9 @@ def load(name: str, fetch, city: str) -> tuple[list[Notice], float | None, str]:
             error = f"{type(problem).__name__}: {problem}".rstrip(": ")[:200]
             print(f"{name}: {error}", file=sys.stderr, flush=True)
             return (notices, read, error) if read and time.time() - read < STALE_SECONDS else ([], None, error)
+        if isinstance(notices, sources.Partial):  # not kept: the next call may get the rest
+            print(f"{name}: {notices.why}", file=sys.stderr, flush=True)
+            return notices, None, f"incomplete list: {notices.why}"[:200]
         cache[key] = (time.time(), notices)
         return notices, cache[key][0], ""
 

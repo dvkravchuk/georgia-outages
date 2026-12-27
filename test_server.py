@@ -118,6 +118,29 @@ class Outages(unittest.TestCase):
             for p in power:
                 self.assertEqual((p["failed"], "as_of" in p), (["Energo-Pro"], age == 3600))
 
+    def test_energo_list_is_cut_at_100(self):
+        def item(number, hours_ago, area, center):
+            start = datetime.now(TBILISI_TIME) - timedelta(hours=hours_ago)
+            return {"taskId": number, "taskType": "2", "disconnectionArea": area, "scName": center,
+                    "disconnectionDate": f"{start:%Y-%m-%d %H:%M}", "reconnectionDate": f"{start + timedelta(hours=9):%Y-%m-%d %H:%M}"}
+        far = [item(n, -20, "ზუგდიდი/გორკის", "ზუგდიდი") for n in range(100)]
+        ours = [item(200, 2, "ბათუმი/პუშკინის ქ.", "ბათუმი")]
+        old = [item(201, 90, "ბათუმი/გორგილაძის ქ.", "ბათუმი")]
+        for own, nearby, wanted in ((ours, [], "outage"), (old, [], "clear"), ([], [], "unknown"),
+                                    (old, TimeoutError(), "unknown"), (TimeoutError(), [], "unknown"), (old, far, "unknown")):
+            def answer(url, body=None, *_args, **_kwargs):
+                if "energo" not in url:
+                    return fake(url)
+                found = {"": far, "ბათუმი": own}.get(body["search"], nearby)
+                if isinstance(found, Exception):
+                    raise found
+                return {"data": found}
+            server.cache.clear()
+            with patch.object(sources, "http", answer):
+                power = json.loads(server.check_outages("Батуми", "Пушкина 141"))["power"]
+            self.assertEqual((power["status"], "errors" in power), (wanted, wanted == "unknown"))
+            self.assertEqual(any(name == "Energo-Pro" for name, _ in server.cache), wanted != "unknown")
+
     def test_unclear_addresses(self):
         answer = self.ask("Батуми", "Химшиашвили 7")
         self.assertEqual((answer["error"], len(answer["options"])), ("ambiguous_street", 2))
