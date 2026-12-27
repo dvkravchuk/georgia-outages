@@ -142,7 +142,7 @@ class Proxies(unittest.TestCase):
         proxies.last_good = None
         self.asked = []
         for target in (patch.object(proxies, "PAUSE", 0.01), patch.object(proxies, "TOTAL_SECONDS", 3),
-                       patch.object(proxies, "TRY_SECONDS", 0.5)):
+                       patch.object(proxies, "TRY_SECONDS", 0.5), patch.object(proxies, "STAGGER", 0.2)):
             target.start()
             self.addCleanup(target.stop)
 
@@ -188,6 +188,12 @@ class Proxies(unittest.TestCase):
         self.assertEqual(self.asked, ["hang", "drip", "junk", "refuses", "good"])
         self.get(*addresses)
         self.assertEqual(self.asked[5:], ["good"])
+
+    def test_a_silent_one_does_not_hold_up_the_next(self):
+        started = time.monotonic()
+        with patch.object(proxies, "TRY_SECONDS", 2):
+            self.assertEqual(self.get(self.proxy("a", "hang"), self.proxy("b", "hang"), self.proxy("c", 200)), {"data": [1]})
+        self.assertLess(time.monotonic() - started, 0.9)
 
     def test_404_is_tried_again(self):
         self.assertEqual(self.get(self.proxy("a", 404, 404, 200), self.proxy("b", 200)), {"data": [1]})

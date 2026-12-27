@@ -1,15 +1,19 @@
-"""Requests to sites that answer only to Georgia: several proxies, several tries."""
+"""Requests to sites that answer only to Georgia: several proxies at once, the first answer wins."""
 from __future__ import annotations
 
 import json
 import os
+import queue
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 
-TOTAL_SECONDS = 40  # MCP clients often give up on a call after 60
-TRY_SECONDS = 10
+TOTAL_SECONDS = 50  # MCP clients often give up on a call after 60
+TRY_SECONDS = 20  # free proxies often accept a connection only after several seconds
+STAGGER = 1.5  # no answer for this long: start one more connection beside the others
+PER_PROXY = 3  # connections at once through one proxy
 SAME_PROXY_TRIES = 3
 PAUSE = 0.5
 PASSING = (404, 502, 503, 504)  # some of Energo-Pro's own backends answer 404
@@ -38,7 +42,7 @@ def routes() -> list[str | None]:
     return found or [None]
 
 
-def once(request: urllib.request.Request, route: str | None, until: float):
+def once(request: urllib.request.Request, route: str | None, until: float, done: threading.Event):
     if route is None:
         opener = urllib.request.build_opener()
     else:
@@ -51,7 +55,7 @@ def once(request: urllib.request.Request, route: str | None, until: float):
     with opener.open(fresh, timeout=max(0.1, until - time.monotonic())) as response:
         while chunk := response.read1(65536):
             body += chunk
-            if time.monotonic() > until:  # the socket's timeout does not stop a slow trickle
+            if done.is_set() or time.monotonic() > until:  # the socket's timeout does not stop a slow trickle
                 raise TimeoutError
     return json.loads(body)
 
@@ -66,6 +70,21 @@ def reason(problem: Exception) -> str:
     return f"proxy refused with {refused[1]}" if refused else type(problem).__name__
 
 
+def visit(request, way: str | None, until: float, done: threading.Event, results: queue.SimpleQueue) -> None:
+    """One connection's work: puts (way, answer, None) or (way, None, reasons) in the results."""
+    reasons = []
+    for _ in range(SAME_PROXY_TRIES):
+        try:
+            return results.put((way, once(request, way, until, done), None))
+        except Exception as problem:  # a proxy may fail in any way
+            reasons.append(reason(problem))
+            if not (isinstance(problem, urllib.error.HTTPError) and problem.code in PASSING):
+                break
+        if done.wait(PAUSE) or time.monotonic() >= until:
+            break
+    results.put((way, None, reasons))
+
+
 def fetch(request: urllib.request.Request, until: float | None = None):
     global last_good
     until = until or deadline()
@@ -74,20 +93,28 @@ def fetch(request: urllib.request.Request, until: float | None = None):
         ways.remove(last_good)
         ways.insert(0, last_good)
     reasons: dict[str, None] = {}  # in order, without repeats
-    tries = 0
-    while True:
-        for way in ways:
-            for _ in range(SAME_PROXY_TRIES):
-                if time.monotonic() >= until:
-                    raise NoAnswer(f"{tries} tries, {len(ways)} connection(s): {', '.join(reasons) or 'no time left'}")
-                tries += 1
-                try:
-                    answer = once(request, way, until)
-                    last_good = way
-                    return answer
-                except Exception as problem:  # a proxy may fail in any way
-                    reasons[reason(problem)] = None
-                    if not (isinstance(problem, urllib.error.HTTPError) and problem.code in PASSING):
-                        break
+    running = dict.fromkeys(ways, 0)
+    results: queue.SimpleQueue = queue.SimpleQueue()
+    done = threading.Event()  # tells the slower connections to stop
+    started = 0
+    try:
+        while (now := time.monotonic()) < until:
+            way = ways[started % len(ways)]
+            if running[way] < PER_PROXY:
+                running[way] += 1
+                threading.Thread(target=visit, args=(request, way, until, done, results), daemon=True).start()
+            started += 1
+            try:
+                way, answer, failed = results.get(timeout=min(STAGGER, until - now))
+            except queue.Empty:
+                continue
+            if failed is None:
+                last_good = way
+                return answer
+            running[way] -= 1
+            reasons.update(dict.fromkeys(failed))
+            if started >= len(ways):
                 time.sleep(PAUSE)
-        time.sleep(PAUSE)
+        raise NoAnswer(f"{len(ways)} connection(s), no answer in time: {', '.join(reasons) or 'timeout'}")
+    finally:
+        done.set()

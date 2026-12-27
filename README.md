@@ -61,7 +61,7 @@ Energo-Pro and GWP are reported to answer only to Georgian IP addresses. If the 
 - Without `GEORGIA_PROXIES` nothing changes: `HTTPS_PROXY` is used if it is set, otherwise the connection is direct.
 - Restart the server after a change.
 
-How it tries: the proxy that worked last goes first. After a 404, 502, 503 or 504 the same proxy gets up to 3 tries, because Energo-Pro itself sometimes answers 404. After any other failure the next proxy is taken. When the list ends it starts again, until there is an answer or 40 seconds have passed. Then the supplier is reported in `failed`.
+How it tries: the proxy that worked last goes first. If it has not answered in 1.5 seconds, the next one is started beside it, and so on round the list, at most 3 connections per proxy. The first good answer wins and the rest are dropped. After a 404, 502, 503 or 504 the same proxy gets up to 3 tries, because Energo-Pro itself sometimes answers 404. After 50 seconds without an answer the supplier is reported in `failed`.
 
 To check a proxy, run this from the server; it should print 200:
 
