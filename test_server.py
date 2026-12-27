@@ -1,10 +1,15 @@
 """python -m unittest: invented notices in the suppliers' formats, no network."""
 import json
+import os
+import threading
+import time
 import unittest
+import urllib.request
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from georgia_outages import server, sources
+from georgia_outages import proxies, server, sources
 from georgia_outages.places import MAYBE, NO, YES, Spot, find_address, spot_fits
 from georgia_outages.sources import TBILISI_TIME
 
@@ -96,8 +101,22 @@ class Outages(unittest.TestCase):
             return fake(url)
         with patch.object(sources, "http", broken):
             answer = json.loads(server.check_outages("Батуми", "Пушкина 141"))
-        self.assertEqual(answer["gas"], {"status": "unknown", "failed": ["SOCAR"]})
+        self.assertEqual(answer["gas"], {"status": "unknown", "failed": ["SOCAR"], "errors": {"SOCAR": "TimeoutError"}})
         self.assertEqual(answer["power"]["status"], "clear")
+
+    def test_last_list_is_shown_with_its_time(self):
+        def broken(*_args, **_kwargs):
+            raise TimeoutError
+        for age, statuses in ((3600, ["outage", "unknown"]), (server.STALE_SECONDS + 60, ["unknown", "unknown"])):
+            server.cache.clear()
+            self.ask("Батуми", "Руставели 5")
+            for key, (read, notices) in list(server.cache.items()):
+                server.cache[key] = (read - age, notices)
+            with patch.object(sources, "http", broken):
+                power = [json.loads(server.check_outages("Батуми", street))["power"] for street in ("Руставели 5", "Пушкина 141")]
+            self.assertEqual([p["status"] for p in power], statuses)  # an old list never proves "clear"
+            for p in power:
+                self.assertEqual((p["failed"], "as_of" in p), (["Energo-Pro"], age == 3600))
 
     def test_unclear_addresses(self):
         answer = self.ask("Батуми", "Химшиашвили 7")
@@ -114,6 +133,85 @@ class Outages(unittest.TestCase):
             ("Кутаиси", "Акакия Церетели 170", "წერეთლის კენტი N165-193", NO), ("Самтредия", "Чавчавадзе 6", "ჭავჭავაძის ქ.№5", NO)):
             with self.subTest(street=street, text=text):
                 self.assertEqual(spot_fits(find_address(city, street), Spot(text)), wanted)
+
+
+class Proxies(unittest.TestCase):
+    """Real requests through small proxies on this machine; the supplier's name is invented."""
+
+    def setUp(self):
+        proxies.last_good = None
+        self.asked = []
+        for target in (patch.object(proxies, "PAUSE", 0.01), patch.object(proxies, "TOTAL_SECONDS", 3),
+                       patch.object(proxies, "TRY_SECONDS", 0.5)):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def proxy(self, name, *answers):
+        """Gives the answers in turn, then the last one for ever: a status, or "hang" or "drip"."""
+        left, asked = list(answers), self.asked
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked.append(name)
+                self.rfile.read(int(self.headers["Content-Length"]))
+                answer = left.pop(0) if len(left) > 1 else left[0]
+                if answer == "hang":
+                    return time.sleep(1)
+                body = b"<html>" if answer == "junk" else b'{"data": [1]}'
+                self.send_response(answer if isinstance(answer, int) else 200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                try:
+                    for byte in body:
+                        self.wfile.write(bytes([byte]))
+                        time.sleep(0.2 if answer == "drip" else 0)
+                except OSError:
+                    pass
+
+            def log_message(self, *_args):
+                pass
+
+        web = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        return f"127.0.0.1:{web.server_port}"
+
+    def get(self, *addresses):
+        with patch.dict(os.environ, {"GEORGIA_PROXIES": ", ".join(addresses), "no_proxy": "", "NO_PROXY": ""}):
+            return proxies.fetch(urllib.request.Request("http://supplier.test/", data=b"{}"))
+
+    def test_dead_ones_are_passed_over_and_the_good_one_is_remembered(self):
+        addresses = ("127.0.0.1:1", self.proxy("hang", "hang"), self.proxy("drip", "drip"), self.proxy("junk", "junk"),
+                     self.proxy("refuses", 403), self.proxy("good", 200))
+        self.assertEqual(self.get(*addresses), {"data": [1]})
+        self.assertEqual(self.asked, ["hang", "drip", "junk", "refuses", "good"])
+        self.get(*addresses)
+        self.assertEqual(self.asked[5:], ["good"])
+
+    def test_404_is_tried_again(self):
+        self.assertEqual(self.get(self.proxy("a", 404, 404, 200), self.proxy("b", 200)), {"data": [1]})
+        self.assertEqual(self.asked, ["a", "a", "a"])
+
+    def test_404_moves_on_and_comes_back(self):
+        self.assertEqual(self.get(self.proxy("a", 404, 404, 404, 200), self.proxy("b", 403)), {"data": [1]})
+        self.assertEqual(self.asked, ["a", "a", "a", "b", "a"])
+
+    def test_gives_up_in_time_and_tells_no_secrets(self):
+        started = time.monotonic()
+        with self.assertRaises(proxies.NoAnswer) as caught:
+            self.get("http://me:secret@" + self.proxy("a", "hang"), self.proxy("b", 404))
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertNotIn("secret", str(caught.exception))
+        self.assertNotIn("127.0.0.1", str(caught.exception))
+        self.assertIn("HTTP 404", str(caught.exception))
+
+    def test_setting(self):
+        for text, wanted in (("", [None]), (" 1.2.3.4:80\nhttp://u:p@h:1, direct 1.2.3.4:80", ["http://1.2.3.4:80", "http://u:p@h:1", "direct"])):
+            with patch.dict(os.environ, {"GEORGIA_PROXIES": text}):
+                self.assertEqual(proxies.routes(), wanted)
+        with patch.dict(os.environ, {"GEORGIA_PROXIES": "socks5://1.2.3.4:1080"}), self.assertRaises(ValueError):
+            proxies.routes()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from .sources import TBILISI_TIME, Notice
 
 CACHE_SECONDS = 300
 ONGOING_HOURS = 24  # how long a notice without an end time is believed
+STALE_SECONDS = 24 * 3600  # how old a list may be shown when the supplier does not answer
 MAX_ROWS = 5
 
 cache: dict[tuple[str, str], tuple[float, list[Notice]]] = {}
@@ -26,19 +27,22 @@ pool = ThreadPoolExecutor(max_workers=8)
 mcp = MCPServer("georgia-outages")
 
 
-def load(name: str, fetch, city: str) -> list[Notice] | None:
-    """The supplier's notices, at most five minutes old. None when it does not answer."""
+def load(name: str, fetch, city: str) -> tuple[list[Notice], float | None, str]:
+    """The supplier's notices, when they were read and, if it does not answer now, the error.
+    With an error the notices are the last ones it gave, or none."""
     key = (name, city)
     with locks.setdefault(key, threading.Lock()):
-        if key in cache and time.time() - cache[key][0] < CACHE_SECONDS:
-            return cache[key][1]
+        read, notices = cache.get(key, (None, []))
+        if read and time.time() - read < CACHE_SECONDS:
+            return notices, read, ""
         try:
             notices = fetch(city)
         except Exception as problem:  # a supplier may fail in any way; the others must go on
-            print(f"{name}: {type(problem).__name__}: {problem}", file=sys.stderr, flush=True)
-            return None
+            error = f"{type(problem).__name__}: {problem}".rstrip(": ")[:200]
+            print(f"{name}: {error}", file=sys.stderr, flush=True)
+            return (notices, read, error) if read and time.time() - read < STALE_SECONDS else ([], None, error)
         cache[key] = (time.time(), notices)
-        return notices
+        return notices, cache[key][0], ""
 
 
 def level(address: Address, notice: Notice) -> int:
@@ -78,22 +82,29 @@ def report(address: Address) -> dict:
         if service.missing:
             result[service.name] = {"status": "unknown", "reason": service.missing}
             continue
-        rows, checked, failed = [], [], []
+        rows, checked, errors, as_of = [], [], {}, {}
         for name, _ in service.sources:
-            notices = answers[name].result()
-            (failed if notices is None else checked).append(name)
+            notices, read, error = answers[name].result()
+            if not error:
+                checked.append(name)
+            else:
+                errors[name] = error
+                if read:
+                    as_of[name] = iso(read)
             rows += [(-sure, n.start or 0, describe(n, name, sure))
-                     for n in notices or [] if is_coming(n, now) and (sure := level(address, n))]
+                     for n in notices if is_coming(n, now) and (sure := level(address, n))]
         rows.sort(key=lambda r: r[:2])
-        about = {"status": "outage" if rows else "unknown" if failed else "clear"}
+        about = {"status": "outage" if rows else "unknown" if errors else "clear"}
         if rows:
             about["outages"] = [row for *_, row in rows[:MAX_ROWS]]
         if len(rows) > MAX_ROWS:
             about["more"] = len(rows) - MAX_ROWS
         if checked:
             about["checked"] = checked
-        if failed:
-            about["failed"] = failed
+        if errors:
+            about["failed"], about["errors"] = list(errors), errors
+        if as_of:
+            about["as_of"] = as_of
         result[service.name] = about
     return result
 
@@ -104,6 +115,7 @@ def check_outages(city: str, street: str = "", house: str = "", village: str = "
     Names in Russian, English or Georgian; write names from other languages in Latin letters.
     For a village, city is its municipality centre and village is its name.
     status: outage, clear (the suppliers list none) or unknown (not checked: never say that there is no outage).
+    as_of: that supplier did not answer now, this is its last list, read at that time: say so.
     match "possible" may be about another place: judge it by the Georgian notice.
     Answer the user in the language of the conversation, not with raw JSON."""
     try:

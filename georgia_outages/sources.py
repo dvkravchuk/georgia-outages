@@ -5,12 +5,12 @@ import html
 import json
 import re
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from . import proxies
 from .places import MAYBE, NO, YES, Spot, genitive, join_houses, village_spot
 
 TBILISI_TIME = timezone(timedelta(hours=4))
@@ -28,11 +28,14 @@ class Notice:
     note: str = ""  # longer wording that may name streets the title does not
 
 
-def http(url: str, body: dict | None = None, headers: dict | None = None):
+def http(url: str, body: dict | None = None, headers: dict | None = None, georgian: bool = False, until: float | None = None):
+    """georgian: the site answers only to Georgia, so go through GEORGIA_PROXIES and keep trying."""
     request = urllib.request.Request(
         url, data=json.dumps(body).encode() if body is not None else None,
         headers={"User-Agent": "georgia-outages-mcp/1.0", "Accept": "application/json",
                  "Content-Type": "application/json; charset=UTF-8", **(headers or {})})
+    if georgian:
+        return proxies.fetch(request, until)
     with urllib.request.urlopen(request, timeout=20) as response:
         return json.loads(response.read())
 
@@ -101,15 +104,7 @@ def parse_energo(data: dict, city: str) -> list[Notice]:
 
 
 def energo(city: str) -> list[Notice]:
-    # Some of the supplier's own backends answer 404, so one request takes a few tries.
-    for attempt in range(6):
-        try:
-            data = http("https://my.energo-pro.ge/owback/searchAlerts", {"search": ""})
-            break
-        except urllib.error.HTTPError as error:
-            if error.code not in (404, 502, 503) or attempt == 5:
-                raise
-            time.sleep(0.5)
+    data = http("https://my.energo-pro.ge/owback/searchAlerts", {"search": ""}, georgian=True)
     if not data.get("data"):  # it covers most of the country, so an empty list is a fault
         raise ValueError("empty list")
     return parse_energo(data, city)
@@ -202,7 +197,8 @@ def parse_gwp(items: list[dict], now: float) -> list[Notice]:
 
 
 def gwp(_city: str) -> list[Notice]:
-    both = [http(f"https://www.gwp.ge/api/{path}") for path in ("Disconnect", "Disconnect/ListPlanAsync")]
+    until = proxies.deadline()  # one for both requests
+    both = [http(f"https://www.gwp.ge/api/{path}", georgian=True, until=until) for path in ("Disconnect", "Disconnect/ListPlanAsync")]
     return [n for items in both for n in parse_gwp(items, time.time())]
 
 
