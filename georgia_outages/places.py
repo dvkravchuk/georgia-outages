@@ -47,7 +47,11 @@ RUSSIAN = {**dict(zip("абвгдеёжзийклмнопрстуфхцчшщъ�
 
 
 class AddressError(ValueError):
-    pass
+    """An address that cannot be looked up: a code for the agent, a hint, and choices if there are any."""
+
+    def __init__(self, code: str, hint: str, options: list[str] | None = None):
+        super().__init__(hint)
+        self.answer = {"error": code, "hint": hint, **({"options": options} if options else {})}
 
 
 def ratio(a: str, b: str) -> float:
@@ -168,15 +172,15 @@ class Address:
     rivals: list[Street]  # other streets with the same surname
     asked: str = ""  # the street as it was typed
 
-    @property
-    def label(self) -> str:
-        parts = [latin(self.city), self.village_name]
+    def describe(self) -> dict:
+        about = {"city": latin(self.city), "village": self.village_name}
         if self.street:
-            name = self.street.label(self.asked)
-            if self.street.listed and self.street.names[0] != name:
-                name += f" ({self.street.names[0]})"
-            parts.append(f"{name}{' ' + self.house if self.house else ''}")
-        return ", ".join(p for p in parts if p)
+            about |= {"street": self.street.label(self.asked), "house": self.house}
+            if self.street.listed:
+                about["street_ka"] = self.street.names[0]
+            else:  # compared by sound, so a miss is less certain
+                about["street_in_directory"] = False
+        return {k: v for k, v in about.items() if v != ""}
 
 
 def latin(georgian: str) -> str:
@@ -196,7 +200,7 @@ def find_city(text: str) -> str:
     close = exact or sorted((c for c in CITIES if len(key) >= 4 and ratio(sound(c), key) >= 0.85),
                             key=lambda c: -ratio(sound(c), key))
     if not close:
-        raise AddressError(f"Unknown city: {text}. For a village, pass its municipality centre as city and the village as village.")
+        raise AddressError("unknown_city", "For a village, pass its municipality centre as city and the village as village.")
     return close[0]
 
 
@@ -211,7 +215,7 @@ def split_house(text: str) -> tuple[str, str]:
 def find_street(text: str, city: str) -> tuple[Street, list[Street]]:
     asked = parse_street(text, [text])
     if not asked:
-        raise AddressError(f"No street name in: {text}")
+        raise AddressError("no_street_name", "The street has no recognizable name.")
     streets = streets_of(city)
     for same in (lambda a, b: a == b, lambda a, b: min(len(a), len(b)) >= 4 and ratio(a, b) >= 0.84):
         hits = []
@@ -251,7 +255,7 @@ def find_street(text: str, city: str) -> tuple[Street, list[Street]]:
     if len(unique) > 1:
         exact = [s for s in unique if sorted(s.core) == sorted(asked.core)]
         if len(exact) != 1:
-            raise AddressError("Several streets match, ask which one: " + "; ".join(u.label(text) for u in unique[:10]))
+            raise AddressError("ambiguous_street", "Ask the user which street it is.", [u.label(text) for u in unique[:10]])
         unique = exact
     street = unique[0]
     name = " ".join(street.core)
@@ -279,7 +283,7 @@ def find_address(city: str, street: str = "", house: str = "", village: str = ""
         else:
             found, rivals = find_street(street, place)
     if not found and not village_words:
-        raise AddressError("A street or a village is needed.")
+        raise AddressError("no_street", "Pass a street or a village.")
     return Address(place, tuple(map(sound, village_words)), village.strip(), found, house, rivals, street)
 
 

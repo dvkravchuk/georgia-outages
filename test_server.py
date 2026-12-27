@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from georgia_outages import server, sources
-from georgia_outages.places import MAYBE, NO, YES, AddressError, Spot, find_address, spot_fits
+from georgia_outages.places import MAYBE, NO, YES, Spot, find_address, spot_fits
 from georgia_outages.sources import TBILISI_TIME
 
 NOW = datetime.now(TBILISI_TIME)
@@ -49,36 +49,45 @@ class Outages(unittest.TestCase):
 
     def ask(self, *address):
         with patch.object(sources, "http", fake):
-            return server.check_outages(*address)
+            return json.loads(server.check_outages(*address))
 
     def test_three_alphabets_give_one_answer(self):
-        asked = (("Батуми", "Пушкина 141"), ("Batumi", "Pushkin St", "141"), ("ბათუმი", "პუშკინის 141"))
-        heads, bodies = zip(*(self.ask(*a).split("\n", 1) for a in asked))
-        self.assertEqual(len(set(bodies)), 1)
-        self.assertIn("улица Александра Пушкина", heads[0])
-        self.assertIn("Alexander Pushkin Street", heads[1])
-        self.assertTrue(all(h.startswith("Batumi, ") for h in heads))
-        answer = bodies[0]
-        self.assertIn("emergency (SOCAR)", answer)
-        self.assertIn("Power: no outages found", answer)
-        self.assertIn("1152", answer)
+        ru, en, ka = (self.ask(*a) for a in
+                      (("Батуми", "Пушкина 141"), ("Batumi", "Pushkin St", "141"), ("ბათუმი", "პუშკინის 141")))
+        self.assertEqual([a["address"]["street"] for a in (ru, en, ka)],
+                         ["улица Александра Пушкина", "Alexander Pushkin Street", "ალექსანდრე პუშკინის ქუჩა"])
+        for answer in (ru, en, ka):
+            del answer["address"]["street"]
+        self.assertTrue(ru == en == ka)
+        self.assertEqual(ru["address"], {"city": "Batumi", "house": "141", "street_ka": "ალექსანდრე პუშკინის ქუჩა"})
+        self.assertEqual(ru["power"], {"status": "clear", "checked": ["Energo-Pro"]})
+        self.assertEqual(ru["water"]["status"], "unknown")
+        outage, = ru["gas"]["outages"]
+        self.assertEqual((outage["type"], outage["source"], outage["match"]), ("emergency", "SOCAR", "exact"))
+        self.assertEqual(datetime.fromisoformat(outage["end"]), (NOW + timedelta(hours=3)).replace(second=0, microsecond=0))
 
     def test_another_house_or_a_past_outage_is_not_shown(self):
-        self.assertIn("Gas: no outages found", self.ask("Батуми", "Пушкина 35"))
+        self.assertEqual(self.ask("Батуми", "Пушкина 35")["gas"]["status"], "clear")
 
     def test_planned_power(self):
-        self.assertIn("planned (Energo-Pro)", self.ask("Батуми", "Руставели 5"))
+        self.assertEqual(self.ask("Батуми", "Руставели 5")["power"]["outages"][0]["type"], "planned")
+
+    def test_possible_match_quotes_the_notice(self):
+        outage = self.ask("Батуми", "Руставели")["power"]["outages"][0]
+        self.assertEqual(outage["match"], "possible")
+        self.assertIn("რუსთაველის", outage["notice"])
 
     def test_tbilisi(self):
         answer = self.ask("Тбилиси", "Костава 60")
-        self.assertIn("emergency (Telasi)", answer)
-        self.assertIn("emergency (GWP)", answer)
-        self.assertIn("Water: no outages found", self.ask("Тбилиси", "Руставели 45"))
+        self.assertEqual([answer[s]["status"] for s in ("power", "gas", "water")], ["outage", "unknown", "outage"])
+        self.assertEqual(self.ask("Тбилиси", "Руставели 45")["water"]["status"], "clear")
 
     def test_small_town_and_village(self):
-        self.assertIn("emergency (UWSC)", self.ask("Боржоми", "Шанидзе 4"))
-        self.assertIn("emergency (UWSC)", self.ask("Боржоми", "", "", "Ахалдаба"))
-        self.assertIn("emergency (Energo-Pro)", self.ask("Гурджаани", "", "", "Ахашени"))
+        answer = self.ask("Боржоми", "Шанидзе 4")
+        self.assertEqual(answer["water"]["status"], "outage")
+        self.assertIs(answer["address"]["street_in_directory"], False)
+        self.assertEqual(self.ask("Боржоми", "", "", "Ахалдаба")["water"]["status"], "outage")
+        self.assertEqual(self.ask("Гурджаани", "", "", "Ахашени")["power"]["status"], "outage")
 
     def test_silent_supplier_is_not_good_news(self):
         def broken(url, *args, **kwargs):
@@ -86,15 +95,15 @@ class Outages(unittest.TestCase):
                 raise TimeoutError
             return fake(url)
         with patch.object(sources, "http", broken):
-            answer = server.check_outages("Батуми", "Пушкина 141")
-        self.assertIn("SOCAR does not answer", answer)
-        self.assertNotIn("Gas: no outages found", answer)
+            answer = json.loads(server.check_outages("Батуми", "Пушкина 141"))
+        self.assertEqual(answer["gas"], {"status": "unknown", "failed": ["SOCAR"]})
+        self.assertEqual(answer["power"]["status"], "clear")
 
     def test_unclear_addresses(self):
-        self.assertIn("Several streets", self.ask("Батуми", "Химшиашвили 7"))
-        self.assertIn("Unknown city", self.ask("Лондон", "Пушкина 1"))
-        with self.assertRaises(AddressError):
-            find_address("Батуми")
+        answer = self.ask("Батуми", "Химшиашвили 7")
+        self.assertEqual((answer["error"], len(answer["options"])), ("ambiguous_street", 2))
+        self.assertEqual(self.ask("Лондон", "Пушкина 1")["error"], "unknown_city")
+        self.assertEqual(self.ask("Батуми")["error"], "no_street")
 
     def test_matching(self):
         for city, street, text, wanted in (

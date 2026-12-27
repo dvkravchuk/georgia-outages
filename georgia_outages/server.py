@@ -1,6 +1,7 @@
 """MCP server: planned and current power, gas and water outages for an address in Georgia."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -57,60 +58,59 @@ def is_coming(notice: Notice, now: float) -> bool:
     return bool(notice.start) and notice.start >= now - ONGOING_HOURS * 3600
 
 
-def span(notice: Notice) -> str:
-    start = datetime.fromtimestamp(notice.start, TBILISI_TIME) if notice.start else None
-    end = datetime.fromtimestamp(notice.end, TBILISI_TIME) if notice.end else None
-    if not start:
-        return f"until {end:%Y-%m-%d %H:%M}"
-    if not end:
-        return f"from {start:%Y-%m-%d %H:%M}, end not stated"
-    return f"{start:%Y-%m-%d %H:%M} to {end:%H:%M}" if start.date() == end.date() else f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}"
+def iso(moment: float | None) -> str | None:
+    return datetime.fromtimestamp(moment, TBILISI_TIME).isoformat(timespec="minutes") if moment else None
 
 
-def report(address: Address) -> str:
-    lines, now = [address.label], time.time()
-    if address.street and not address.street.listed and not address.village:
-        lines.append("Street not in the directory, compared by sound")
-    wanted = sources.services(address.city)
+def describe(notice: Notice, source: str, sure: int) -> dict:
+    row = {"start": iso(notice.start), "end": iso(notice.end), "type": "planned" if notice.planned else "emergency",
+           "source": source, "match": "exact" if sure == YES else "possible"}
+    if sure != YES:
+        row["notice"] = notice.text[:200]
+    return {k: v for k, v in row.items() if v is not None}
+
+
+def report(address: Address) -> dict:
+    now, wanted = time.time(), sources.services(address.city)
     answers = {name: pool.submit(load, name, fetch, address.city) for s in wanted for name, fetch in s.sources}
+    result = {"address": address.describe()}
     for service in wanted:
         if service.missing:
-            lines.append(f"{service.name}: no data, {service.missing}")
+            result[service.name] = {"status": "unknown", "reason": service.missing}
             continue
-        rows, silent = [], []
+        rows, checked, failed = [], [], []
         for name, _ in service.sources:
             notices = answers[name].result()
-            if notices is None:
-                silent.append(name)
-                continue
-            for notice in notices:
-                if is_coming(notice, now) and (sure := level(address, notice)):
-                    rows.append((-sure, notice.start or 0, notice, name))
+            (failed if notices is None else checked).append(name)
+            rows += [(-sure, n.start or 0, describe(n, name, sure))
+                     for n in notices or [] if is_coming(n, now) and (sure := level(address, n))]
         rows.sort(key=lambda r: r[:2])
-        for minus, _, notice, name in rows[:MAX_ROWS]:
-            kind = "planned" if notice.planned else "emergency"
-            doubt = "" if -minus == YES else f"; possible match, the notice says: {notice.text[:160]}"
-            lines.append(f"{service.name}: {span(notice)}, {kind} ({name}){doubt}")
+        about = {"status": "outage" if rows else "unknown" if failed else "clear"}
+        if rows:
+            about["outages"] = [row for *_, row in rows[:MAX_ROWS]]
         if len(rows) > MAX_ROWS:
-            lines.append(f"{service.name}: {len(rows) - MAX_ROWS} more")
-        if silent:
-            lines.append(f"{service.name}: {', '.join(silent)} does not answer, outages are possible")
-        elif not rows:
-            lines.append(f"{service.name}: no outages found ({', '.join(n for n, _ in service.sources)})")
-    return "\n".join(lines)
+            about["more"] = len(rows) - MAX_ROWS
+        if checked:
+            about["checked"] = checked
+        if failed:
+            about["failed"] = failed
+        result[service.name] = about
+    return result
 
 
 @mcp.tool(structured_output=False)
 def check_outages(city: str, street: str = "", house: str = "", village: str = "") -> str:
-    """Current and announced power, gas and water outages for an address in Georgia (the country).
+    """Current and announced power, gas and water outages for an address in Georgia (the country). Returns JSON.
     Names in Russian, English or Georgian; write names from other languages in Latin letters.
-    For a village, city is its municipality centre and village is its name. Times are Georgian (UTC+4).
-    Answer the user in the language of the conversation, and translate quoted Georgian notices.
-    "Does not answer" and "no data" never mean that there is no outage."""
+    For a village, city is its municipality centre and village is its name.
+    status: outage, clear (the suppliers list none) or unknown (not checked: never say that there is no outage).
+    match "possible" may be about another place: judge it by the Georgian notice.
+    Answer the user in the language of the conversation, not with raw JSON."""
     try:
-        return report(find_address(city, street, house, village))
+        answer = report(find_address(city, street, house, village))
     except AddressError as problem:
-        return str(problem)
+        answer = problem.answer
+    return json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
 
 
 def main() -> None:

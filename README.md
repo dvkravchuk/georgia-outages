@@ -2,15 +2,24 @@
 
 MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
-One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. Answers are short and in plain English, and the tool asks the model to reply in the language of the conversation:
+One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. It returns compact JSON, and the agent words the answer in the language of the conversation. For "Батуми, Пушкина 141":
 
+```json
+{
+  "address": { "city": "Batumi", "street": "улица Александра Пушкина", "house": "141", "street_ka": "ალექსანდრე პუშკინის ქუჩა" },
+  "power": { "status": "clear", "checked": ["Energo-Pro"] },
+  "gas": {
+    "status": "outage",
+    "outages": [{ "start": "2026-12-27T09:41+04:00", "end": "2026-12-27T13:41+04:00", "type": "emergency", "source": "SOCAR", "match": "exact" }],
+    "checked": ["SOCAR"]
+  },
+  "water": { "status": "unknown", "reason": "Batumis Tskali is not connected: hotline 1152" }
+}
 ```
-> Батуми, Пушкина 141
-Batumi, улица Александра Пушкина (ალექსანდრე პუშკინის ქუჩა) 141
-Power: no outages found (Energo-Pro)
-Gas: 2026-12-27 09:41 to 13:41, emergency (SOCAR)
-Water: no data, Batumis Tskali is not connected, hotline 1152
-```
+
+- `status`: `outage`, `clear` (the suppliers list none) or `unknown` (a supplier failed or is not connected).
+- `match`: `exact`, or `possible` with the Georgian `notice` to judge by.
+- An address that cannot be looked up gives `error`, `hint` and sometimes `options`.
 
 ## Run
 
@@ -41,10 +50,9 @@ Tests: `uv run python -m unittest`.
 
 ## Limits
 
-- The sources are the suppliers' own site endpoints and can change without notice. "Does not answer" means a supplier is silent, not that there are no outages.
+- The sources are the suppliers' own site endpoints and can change without notice. `unknown` never means that there are no outages.
 - GWP is reported to answer only from Georgia.
 - Streets of Tbilisi, Batumi, Kutaisi, Rustavi, Zugdidi, Gori, Poti and Telavi come from a built-in directory. Elsewhere names are compared by sound.
-- "Possible match" quotes the notice, so that it can be judged.
 - Answers are cached for 5 minutes.
 
 ## Street data
