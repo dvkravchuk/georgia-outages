@@ -61,21 +61,21 @@ def span(notice: Notice) -> str:
     start = datetime.fromtimestamp(notice.start, TBILISI_TIME) if notice.start else None
     end = datetime.fromtimestamp(notice.end, TBILISI_TIME) if notice.end else None
     if not start:
-        return f"до {end:%d.%m %H:%M}"
+        return f"until {end:%Y-%m-%d %H:%M}"
     if not end:
-        return f"с {start:%d.%m %H:%M}, окончание не указано"
-    return f"{start:%d.%m %H:%M}–{end:%H:%M}" if start.date() == end.date() else f"{start:%d.%m %H:%M} – {end:%d.%m %H:%M}"
+        return f"from {start:%Y-%m-%d %H:%M}, end not stated"
+    return f"{start:%Y-%m-%d %H:%M} to {end:%H:%M}" if start.date() == end.date() else f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}"
 
 
 def report(address: Address) -> str:
     lines, now = [address.label], time.time()
     if address.street and not address.street.listed and not address.village:
-        lines.append("Улицы нет в справочнике, сравниваю по звучанию")
+        lines.append("Street not in the directory, compared by sound")
     wanted = sources.services(address.city)
     answers = {name: pool.submit(load, name, fetch, address.city) for s in wanted for name, fetch in s.sources}
     for service in wanted:
         if service.missing:
-            lines.append(f"{service.name}: нет данных, {service.missing}")
+            lines.append(f"{service.name}: no data, {service.missing}")
             continue
         rows, silent = [], []
         for name, _ in service.sources:
@@ -88,23 +88,25 @@ def report(address: Address) -> str:
                     rows.append((-sure, notice.start or 0, notice, name))
         rows.sort(key=lambda r: r[:2])
         for minus, _, notice, name in rows[:MAX_ROWS]:
-            kind = "плановое" if notice.planned else "авария"
-            doubt = "" if -minus == YES else f"; совпадение неточное: {notice.text[:160]}"
+            kind = "planned" if notice.planned else "emergency"
+            doubt = "" if -minus == YES else f"; possible match, the notice says: {notice.text[:160]}"
             lines.append(f"{service.name}: {span(notice)}, {kind} ({name}){doubt}")
         if len(rows) > MAX_ROWS:
-            lines.append(f"{service.name}: и ещё {len(rows) - MAX_ROWS}")
+            lines.append(f"{service.name}: {len(rows) - MAX_ROWS} more")
         if silent:
-            lines.append(f"{service.name}: {', '.join(silent)} не отвечает, отключения возможны")
+            lines.append(f"{service.name}: {', '.join(silent)} does not answer, outages are possible")
         elif not rows:
-            lines.append(f"{service.name}: отключений не найдено ({', '.join(n for n, _ in service.sources)})")
+            lines.append(f"{service.name}: no outages found ({', '.join(n for n, _ in service.sources)})")
     return "\n".join(lines)
 
 
 @mcp.tool(structured_output=False)
 def check_outages(city: str, street: str = "", house: str = "", village: str = "") -> str:
     """Current and announced power, gas and water outages for an address in Georgia (the country).
-    Names in Russian, English or Georgian. For a village, city is its municipality centre and village is its name.
-    Times are Georgian. "Совпадение неточное" is a possible match: judge it by the quoted notice."""
+    Names in Russian, English or Georgian; write names from other languages in Latin letters.
+    For a village, city is its municipality centre and village is its name. Times are Georgian (UTC+4).
+    Answer the user in the language of the conversation, and translate quoted Georgian notices.
+    "Does not answer" and "no data" never mean that there is no outage."""
     try:
         return report(find_address(city, street, house, village))
     except AddressError as problem:

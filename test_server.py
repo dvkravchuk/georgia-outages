@@ -52,29 +52,33 @@ class Outages(unittest.TestCase):
             return server.check_outages(*address)
 
     def test_three_alphabets_give_one_answer(self):
-        answers = {self.ask("Батуми", "Пушкина 141"), self.ask("Batumi", "Pushkin St", "141"), self.ask("ბათუმი", "პუშკინის 141")}
-        self.assertEqual(len(answers), 1)
-        answer = answers.pop()
-        self.assertIn("авария (SOCAR)", answer)
-        self.assertIn("Свет: отключений не найдено", answer)
+        asked = (("Батуми", "Пушкина 141"), ("Batumi", "Pushkin St", "141"), ("ბათუმი", "პუშკინის 141"))
+        heads, bodies = zip(*(self.ask(*a).split("\n", 1) for a in asked))
+        self.assertEqual(len(set(bodies)), 1)
+        self.assertIn("улица Александра Пушкина", heads[0])
+        self.assertIn("Alexander Pushkin Street", heads[1])
+        self.assertTrue(all(h.startswith("Batumi, ") for h in heads))
+        answer = bodies[0]
+        self.assertIn("emergency (SOCAR)", answer)
+        self.assertIn("Power: no outages found", answer)
         self.assertIn("1152", answer)
 
     def test_another_house_or_a_past_outage_is_not_shown(self):
-        self.assertIn("Газ: отключений не найдено", self.ask("Батуми", "Пушкина 35"))
+        self.assertIn("Gas: no outages found", self.ask("Батуми", "Пушкина 35"))
 
     def test_planned_power(self):
-        self.assertIn("плановое (Energo-Pro)", self.ask("Батуми", "Руставели 5"))
+        self.assertIn("planned (Energo-Pro)", self.ask("Батуми", "Руставели 5"))
 
     def test_tbilisi(self):
         answer = self.ask("Тбилиси", "Костава 60")
-        self.assertIn("авария (Telasi)", answer)
-        self.assertIn("авария (GWP)", answer)
-        self.assertIn("Вода: отключений не найдено", self.ask("Тбилиси", "Руставели 45"))
+        self.assertIn("emergency (Telasi)", answer)
+        self.assertIn("emergency (GWP)", answer)
+        self.assertIn("Water: no outages found", self.ask("Тбилиси", "Руставели 45"))
 
     def test_small_town_and_village(self):
-        self.assertIn("авария (UWSC)", self.ask("Боржоми", "Шанидзе 4"))
-        self.assertIn("авария (UWSC)", self.ask("Боржоми", "", "", "Ахалдаба"))
-        self.assertIn("авария (Energo-Pro)", self.ask("Гурджаани", "", "", "Ахашени"))
+        self.assertIn("emergency (UWSC)", self.ask("Боржоми", "Шанидзе 4"))
+        self.assertIn("emergency (UWSC)", self.ask("Боржоми", "", "", "Ахалдаба"))
+        self.assertIn("emergency (Energo-Pro)", self.ask("Гурджаани", "", "", "Ахашени"))
 
     def test_silent_supplier_is_not_good_news(self):
         def broken(url, *args, **kwargs):
@@ -83,12 +87,12 @@ class Outages(unittest.TestCase):
             return fake(url)
         with patch.object(sources, "http", broken):
             answer = server.check_outages("Батуми", "Пушкина 141")
-        self.assertIn("SOCAR не отвечает", answer)
-        self.assertNotIn("Газ: отключений не найдено", answer)
+        self.assertIn("SOCAR does not answer", answer)
+        self.assertNotIn("Gas: no outages found", answer)
 
     def test_unclear_addresses(self):
-        self.assertIn("несколько", self.ask("Батуми", "Химшиашвили 7"))
-        self.assertIn("Не знаю города", self.ask("Лондон", "Пушкина 1"))
+        self.assertIn("Several streets", self.ask("Батуми", "Химшиашвили 7"))
+        self.assertIn("Unknown city", self.ask("Лондон", "Пушкина 1"))
         with self.assertRaises(AddressError):
             find_address("Батуми")
 

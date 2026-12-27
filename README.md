@@ -2,14 +2,14 @@
 
 MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
-One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. Answers are short and in Russian:
+One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. Answers are short and in plain English, and the tool asks the model to reply in the language of the conversation:
 
 ```
 > Батуми, Пушкина 141
-ბათუმი, улица Александра Пушкина (ალექსანდრე პუშკინის ქუჩა), дом 141
-Свет: отключений не найдено (Energo-Pro)
-Газ: 27.12 09:41–13:41, авария (SOCAR)
-Вода: нет данных, «Батумис Цкали» не подключён, горячая линия 1152
+Batumi, улица Александра Пушкина (ალექსანდრე პუშკინის ქუჩა) 141
+Power: no outages found (Energo-Pro)
+Gas: 2026-12-27 09:41 to 13:41, emergency (SOCAR)
+Water: no data, Batumis Tskali is not connected, hotline 1152
 ```
 
 ## Run
@@ -41,10 +41,10 @@ Tests: `uv run python -m unittest`.
 
 ## Limits
 
-- The sources are the suppliers' own site endpoints and can change without notice. "Не отвечает" means a supplier is silent, not that there are no outages.
+- The sources are the suppliers' own site endpoints and can change without notice. "Does not answer" means a supplier is silent, not that there are no outages.
 - GWP is reported to answer only from Georgia.
 - Streets of Tbilisi, Batumi, Kutaisi, Rustavi, Zugdidi, Gori, Poti and Telavi come from a built-in directory. Elsewhere names are compared by sound.
-- "Совпадение неточное" marks a possible match and quotes the notice.
+- "Possible match" quotes the notice, so that it can be judged.
 - Answers are cached for 5 minutes.
 
 ## Street data

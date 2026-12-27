@@ -121,9 +121,10 @@ class Street:
     aliases: list["Street"] = field(default_factory=list)
     listed: bool = True  # False when the street is not in the directory
 
-    @property
-    def label(self) -> str:
-        return next((n for n in self.names[1:2] if n), self.names[0])
+    def label(self, asked: str) -> str:
+        """The name in the alphabet the question came in: Russian, English or Georgian."""
+        column = 0 if re.search("[ა-ჿ]", asked) else 1 if re.search("[а-яёіїєґ]", asked.lower()) else 2
+        return next((n for n in self.names[column:column + 1] if n), self.names[0])
 
 
 def parse_street(name: str, names: list[str]) -> Street | None:
@@ -165,16 +166,24 @@ class Address:
     street: Street | None
     house: str
     rivals: list[Street]  # other streets with the same surname
+    asked: str = ""  # the street as it was typed
 
     @property
     def label(self) -> str:
-        parts = [self.city, self.village_name]
+        parts = [latin(self.city), self.village_name]
         if self.street:
-            name = self.street.label
+            name = self.street.label(self.asked)
             if self.street.listed and self.street.names[0] != name:
                 name += f" ({self.street.names[0]})"
-            parts.append(f"{name}{', дом ' + self.house if self.house else ''}")
+            parts.append(f"{name}{' ' + self.house if self.house else ''}")
         return ", ".join(p for p in parts if p)
+
+
+def latin(georgian: str) -> str:
+    """The national romanization: ქუთაისი -> Kutaisi."""
+    letters = dict(zip("აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ",
+                       "a b g d e v z t i k l m n o p zh r s t u p k gh q sh ch ts dz ts ch kh j h".split()))
+    return "".join(letters.get(c, c) for c in georgian).capitalize()
 
 
 def find_city(text: str) -> str:
@@ -187,7 +196,7 @@ def find_city(text: str) -> str:
     close = exact or sorted((c for c in CITIES if len(key) >= 4 and ratio(sound(c), key) >= 0.85),
                             key=lambda c: -ratio(sound(c), key))
     if not close:
-        raise AddressError(f"Не знаю города «{text}». Для села укажите центр муниципалитета в city, а село в village.")
+        raise AddressError(f"Unknown city: {text}. For a village, pass its municipality centre as city and the village as village.")
     return close[0]
 
 
@@ -202,7 +211,7 @@ def split_house(text: str) -> tuple[str, str]:
 def find_street(text: str, city: str) -> tuple[Street, list[Street]]:
     asked = parse_street(text, [text])
     if not asked:
-        raise AddressError(f"Не вижу названия улицы: «{text}»")
+        raise AddressError(f"No street name in: {text}")
     streets = streets_of(city)
     for same in (lambda a, b: a == b, lambda a, b: min(len(a), len(b)) >= 4 and ratio(a, b) >= 0.84):
         hits = []
@@ -242,7 +251,7 @@ def find_street(text: str, city: str) -> tuple[Street, list[Street]]:
     if len(unique) > 1:
         exact = [s for s in unique if sorted(s.core) == sorted(asked.core)]
         if len(exact) != 1:
-            raise AddressError("Таких улиц несколько, уточните: " + "; ".join(u.label for u in unique[:10]))
+            raise AddressError("Several streets match, ask which one: " + "; ".join(u.label(text) for u in unique[:10]))
         unique = exact
     street = unique[0]
     name = " ".join(street.core)
@@ -270,8 +279,8 @@ def find_address(city: str, street: str = "", house: str = "", village: str = ""
         else:
             found, rivals = find_street(street, place)
     if not found and not village_words:
-        raise AddressError("Укажите улицу или село.")
-    return Address(place, tuple(map(sound, village_words)), village.strip(), found, house, rivals)
+        raise AddressError("A street or a village is needed.")
+    return Address(place, tuple(map(sound, village_words)), village.strip(), found, house, rivals, street)
 
 
 # --- Matching ------------------------------------------------------------------

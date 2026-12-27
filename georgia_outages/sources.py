@@ -276,12 +276,12 @@ class Service:
 
 def services(city: str) -> list[Service]:
     if city == "თბილისი":
-        return [Service("Свет", [("Telasi", telasi), ("Energo-Pro", energo)]),
-                Service("Газ", missing="Tbilisi Energy не подключён, см. te.ge"),
-                Service("Вода", [("GWP", gwp)])]
-    water = Service("Вода", [("UWSC", uwsc)])
+        return [Service("Power", [("Telasi", telasi), ("Energo-Pro", energo)]),
+                Service("Gas", missing="Tbilisi Energy is not connected, see te.ge"),
+                Service("Water", [("GWP", gwp)])]
+    water = Service("Water", [("UWSC", uwsc)])
     if city == "ბათუმი":
-        water = Service("Вода", missing="«Батумис Цкали» не подключён, горячая линия 1152")
+        water = Service("Water", missing="Batumis Tskali is not connected, hotline 1152")
     elif city in NOT_UWSC:
-        water = Service("Вода", missing="местный водоканал не подключён")
-    return [Service("Свет", [("Energo-Pro", energo)]), Service("Газ", [("SOCAR", socar)]), water]
+        water = Service("Water", missing="the local water company is not connected")
+    return [Service("Power", [("Energo-Pro", energo)]), Service("Gas", [("SOCAR", socar)]), water]
