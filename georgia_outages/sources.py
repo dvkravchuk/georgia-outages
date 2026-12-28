@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from . import proxies
-from .places import MAYBE, NO, YES, Spot, genitive, join_houses, village_spot
+from .places import MAYBE, NO, WORD, YES, Spot, genitive, join_houses, kind_of, village_spot
 
 TBILISI_TIME = timezone(timedelta(hours=4))
 MONTHS = "იანვ თებე მარტ აპრი მაის ივნი ივლი აგვი სექტ ოქტო ნოემ დეკე".split()
@@ -217,6 +217,84 @@ def uwsc(city: str) -> list[Notice]:
     return parse_uwsc(data, city)
 
 
+# --- Batumi Status: water in Batumi ---------------------------------------------------
+
+# Batumi Water has no list of its own. This Telegram channel passes on what the company and the local media announce,
+# in one fixed format, and marks a post when the outage is over or called off.
+BATUMI_STATUS = "https://t.me/s/batumi_status_ka?q=" + urllib.parse.quote("#წყალი")
+
+
+def status_moment(text: str, day: float, last: bool = False) -> float | None:
+    """"28.12, 14:00", "28.12" or "14:00". Without a date it is on the given day, without a time the day's start or end."""
+    date, clock = re.search(r"(\d{1,2})\.(\d{1,2})(?!\d)", text), re.search(r"(\d{1,2}):(\d\d)", text)
+    if not date and not clock:
+        return None
+    near = datetime.fromtimestamp(day, TBILISI_TIME)
+    hour, minute = (int(clock[1]), int(clock[2])) if clock else (24 if last else 0, 0)
+    if not date:
+        moment = local(near.year, near.month, near.day, hour, minute)
+        return moment + 24 * 3600 if last and moment <= day else moment
+    years = (local(near.year + n, int(date[2]), int(date[1]), hour, minute) for n in (-1, 0, 1))
+    return min((t for t in years if t), key=lambda t: abs(t - day), default=None)
+
+
+def status_hours(text: str, posted: float) -> tuple[float, float | None]:
+    before, dash, after = text.partition("–")
+    if not dash and "მდე" in text:  # only "until"
+        before, after = "", text
+    start = status_moment(before, posted) or posted
+    return start, status_moment(after, start, last=True)
+
+
+def parse_batumi_status(page: str, city: str) -> list[Notice]:
+    posts = page.split('class="tgme_widget_message_wrap')[1:]
+    if not posts:  # the channel's description also has the hashtag, so there is always one
+        raise ValueError("no posts")
+    around = {city, "ხელვაჩაური"} if city == "ბათუმი" else {city}  # parts of Batumi are filed under Khelvachauri
+    municipalities = {f"{genitive(c)} მუნიციპალიტეტი" for c in around}
+    notices = []
+    for post in posts:
+        body = re.search(r'<div class="tgme_widget_message_text[^>]*>(.*?)</div>', post, flags=re.S)
+        posted = when((re.search(r'<time[^>]* datetime="([^"]+)"', post) or ["", ""])[1])
+        lines = [clean(line) for line in re.split(r"<br\s*/?>", body[1])] if body else []
+        if not posted or not lines or not re.search("წყლის.*გათიშვა", lines[0]) or any(re.match("[✅❌]", line) for line in lines[1:3]):
+            continue
+        spots, whole, villages = [], NO, set()
+        for part in (p for line in lines if line.startswith("📍") for p in line[1:].split(";")):
+            place, _, listed = (p.strip() for p in part.partition(":"))
+            if place.startswith("მთელი"):  # "the whole area: Batumi, the coast of Adjara and Ozurgeti"
+                whole = YES
+                continue
+            if place == city and not listed:
+                whole = max(whole, MAYBE)
+            listed, more = re.subn(r"\s+და კიდევ \d+$", "", listed)
+            for name in filter(None, join_houses(listed.split(","))):
+                sure = "ნაწილობრივ" not in name
+                name = re.sub(r"\s*\(ნაწილობრივ\)", "", name)
+                if place in municipalities:
+                    villages.add(name)
+                    spots.append(Spot(village=name, sure=sure))
+                elif place in villages:
+                    spots.append(Spot(name, village=place, sure=sure))
+                elif place == city:
+                    spots.append(Spot(name, sure=sure))
+                    words = WORD.findall(name)
+                    street = any(kind_of(w) for w in words) or name.endswith("ს")
+                    if not street or "მიმდებარე" in name:  # a district or "and the streets nearby": any address may be there
+                        whole = max(whole, MAYBE)
+            if more and place == city:
+                whole = max(whole, MAYBE)
+        if spots or whole:
+            start, end = status_hours(next((line[1:] for line in lines if line.startswith("🕒")), ""), posted)
+            text = " ".join(line[1:].strip() for line in lines if line.startswith("📍"))
+            notices.append(Notice(spots, start, end, "გეგმიური" in lines[0], text, whole))
+    return notices
+
+
+def batumi_status(city: str) -> list[Notice]:
+    return parse_batumi_status(http(BATUMI_STATUS, headers={"Accept": "text/html"}), city)
+
+
 # --- GWP: water in Tbilisi ---------------------------------------------------------------
 
 def gwp_time(a: int, b: int, year: int, hour: int, minute: int, now: float) -> float | None:
@@ -315,7 +393,11 @@ NOT_UWSC = ADJARA | {"მცხეთა", "რუსთავი", "გარ�
 class Service:
     name: str
     sources: list[tuple[str, object]] = field(default_factory=list)
-    missing: str = ""
+    missing: str = ""  # why finding nothing does not mean that there is no outage
+
+
+BATUMI_WATER = ("Batumi Water publishes no list of outages. Batumi Status, a Telegram channel, passes on only those announced "
+                "by the company or the media, so smaller ones may be missing. Batumi Water's hotline: 1152 or +995 422 24 22 22")
 
 
 def services(city: str) -> list[Service]:
@@ -324,8 +406,8 @@ def services(city: str) -> list[Service]:
                 Service("gas", missing="Tbilisi Energy is not connected: see te.ge"),
                 Service("water", [("GWP", gwp)])]
     water = Service("water", [("UWSC", uwsc)])
-    if city == "ბათუმი":
-        water = Service("water", missing="Batumis Tskali is not connected: hotline 1152")
+    if city in ("ბათუმი", "ხელვაჩაური"):
+        water = Service("water", [("Batumi Status", batumi_status)], BATUMI_WATER)
     elif city in NOT_UWSC:
         water = Service("water", missing="The local water company is not connected")
     return [Service("power", [("Energo-Pro", energo)]), Service("gas", [("SOCAR", socar)]), water]

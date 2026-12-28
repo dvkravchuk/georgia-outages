@@ -13,11 +13,11 @@ One tool, `check_outages(city, street, house, village)`. For a village, `city` i
     "outages": [{ "start": "2026-12-27T09:41+04:00", "end": "2026-12-27T13:41+04:00", "type": "emergency", "source": "SOCAR", "match": "exact" }],
     "checked": ["SOCAR"]
   },
-  "water": { "status": "unknown", "reason": "Batumis Tskali is not connected: hotline 1152" }
+  "water": { "status": "unknown", "reason": "Batumi Water publishes no list of outages. …", "checked": ["Batumi Status"] }
 }
 ```
 
-- `status`: `outage`, `clear` (the suppliers list none) or `unknown` (a supplier failed or is not connected).
+- `status`: `outage`, `clear` (the suppliers list none) or `unknown` (a supplier failed, is not connected or does not publish every outage; `reason` tells which).
 - `failed` and `errors`: the suppliers that did not answer, and why.
 - `as_of`: such a supplier's outages come from its last list, read at that time (at most 24 hours old, kept in memory until a restart). An old list can show an outage, never `clear`.
 - `match`: `exact`, or `possible` with the Georgian `notice` to judge by.
@@ -79,12 +79,14 @@ Free proxies come and go, so list several. The requests are public and encrypted
 | | Power | Gas | Water |
 |---|---|---|---|
 | Tbilisi | Telasi, Energo-Pro | – | GWP |
-| Batumi and Adjara | Energo-Pro | SOCAR | – |
+| Batumi, Khelvachauri | Energo-Pro | SOCAR | Batumi Status |
+| Rest of Adjara | Energo-Pro | SOCAR | – |
 | Rustavi, Mtskheta, Gardabani | Energo-Pro | SOCAR | – |
 | Other towns | Energo-Pro | SOCAR | UWSC |
 
 ## Limits
 
+- Water in Batumi: the water company publishes no list. The server reads [Batumi Status](https://t.me/batumi_status_ka), an unofficial Telegram channel that passes on what the company and the local media announce. Smaller outages may be missing, so finding none gives `unknown`, never `clear`. A notice that names a district or "the streets nearby" is shown as `possible` for every address in the city.
 - The sources are the suppliers' own site endpoints and can change without notice. `unknown` never means that there are no outages.
 - Streets of Tbilisi, Batumi, Kutaisi, Rustavi, Zugdidi, Gori, Poti and Telavi come from a built-in directory. Elsewhere names are compared by sound.
 - Energo-Pro lists at most 100 notices per search, the latest start first. So it is asked for the city as well as for everything. If the lists still do not go back 24 hours, the status is `unknown` instead of `clear`.
