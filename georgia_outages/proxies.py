@@ -59,7 +59,7 @@ def once(request: urllib.request.Request, route: str | None, until: float, done:
             body += chunk
             if done.is_set() or time.monotonic() > until:  # the socket's timeout does not stop a slow trickle
                 raise TimeoutError
-    return json.loads(body)
+    return body.decode() if fresh.get_header("Accept") == "text/html" else json.loads(body)
 
 
 def reason(problem: Exception) -> str:

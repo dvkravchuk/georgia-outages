@@ -5,7 +5,7 @@ import threading
 import time
 import unittest
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
@@ -41,8 +41,23 @@ UWSC = {"items": [{"title": "ბორჯომი - წყალმომარ
                    "address_list": ["ბორჯომი აკ.შანიძის ქ.", "ბორჯომი ს. ახალდაბა"]}]}
 
 
+def status_post(head, state, where, hours, posted=-1):
+    """As t.me/s shows a post."""
+    lines = [f'<i class="emoji" style="background-image:url(\'//telegram.org/x.png\')"><b>💧</b></i> <b>{head}</b>', f"<b>{state}</b>", "",
+             *(f'<i class="emoji"><b>📍</b></i> {place}' for place in where), f'<i class="emoji"><b>🕒</b></i> {hours}', "მიზეზი: ავარია", "",
+             'წყარო: <a href="https://batumelebi.netgazeti.ge/news/1/">ბათუმელები</a>', '<a href="?q=%23">#<mark class="highlight">წყალი</mark></a> · #1']
+    return ('<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message_text js-message_text" dir="auto">'
+            + "<br/>".join(lines) + '</div><a class="tgme_widget_message_date"><time datetime="'
+            + (datetime.now(timezone.utc) + timedelta(hours=posted)).isoformat(timespec="seconds") + '" class="time">09:22</time></a></div>')
+
+
+ABOUT = status_post("Batumi Status — გათიშვები აჭარის სანაპიროზე", "ბათუმი, გონიო", [], "")
+STATUS = ABOUT + status_post("წყლის ავარიული გათიშვა · ბათუმი", "🔴 მიმდინარეობს",
+                             ["ბათუმი: ალექსანდრე პუშკინის ქუჩა, №141, 143; ხელვაჩაურის მუნიციპალიტეტი: წინსვლა, ორთაბათუმი"], at(3, "%d.%m, %H:%M-მდე"))
+
+
 def fake(url, *_args, **_kwargs):
-    for part, answer in (("energo", ENERGO), ("azure", SOCAR), ("ListPlan", []), ("gwp", GWP), ("telasi", TELASI), ("water.gov", UWSC)):
+    for part, answer in (("energo", ENERGO), ("azure", SOCAR), ("ListPlan", []), ("gwp", GWP), ("telasi", TELASI), ("water.gov", UWSC), ("t.me", STATUS)):
         if part in url:
             return json.loads(json.dumps(answer))
     raise AssertionError(url)
@@ -66,7 +81,9 @@ class Outages(unittest.TestCase):
         self.assertTrue(ru == en == ka)
         self.assertEqual(ru["address"], {"city": "Batumi", "house": "141", "street_ka": "ალექსანდრე პუშკინის ქუჩა"})
         self.assertEqual(ru["power"], {"status": "clear", "checked": ["Energo-Pro"]})
-        self.assertEqual(ru["water"]["status"], "unknown")
+        cut, = ru["water"]["outages"]
+        self.assertEqual((ru["water"]["status"], cut["type"], cut["source"], cut["match"], cut["end"]),
+                         ("outage", "emergency", "Batumi Status", "exact", at(3, "%Y-%m-%dT%H:%M+04:00")))
         outage, = ru["gas"]["outages"]
         self.assertEqual((outage["type"], outage["source"], outage["match"]), ("emergency", "SOCAR", "exact"))
         self.assertEqual(datetime.fromisoformat(outage["end"]), (NOW + timedelta(hours=3)).replace(second=0, microsecond=0))
@@ -117,6 +134,44 @@ class Outages(unittest.TestCase):
             self.assertEqual([p["status"] for p in power], statuses)  # an old list never proves "clear"
             for p in power:
                 self.assertEqual((p["failed"], "as_of" in p), (["Energo-Pro"], age == 3600))
+
+    def test_batumi_water_finding_nothing_is_not_good_news(self):
+        water = self.ask("Батуми", "Руставели 5")["water"]
+        self.assertEqual((water["status"], water["checked"], "1152" in water["reason"]), ("unknown", ["Batumi Status"], True))
+        for city in ("Батуми", "Хелвачаури"):
+            self.assertEqual(self.ask(city, "", "", "Ортабатуми")["water"]["status"], "outage")
+        with self.assertRaises(ValueError):  # the page has changed
+            sources.parse_batumi_status("<html></html>", "ბათუმი")
+
+    def test_batumi_status_posts(self):
+        def fits(where, address=("Батуми", "Пушкина 141"), state="🔴 მიმდინარეობს", city="ბათუმი"):
+            found = sources.parse_batumi_status(ABOUT + status_post("წყლის გათიშვა · ბათუმი", state, where, "დრო მითითებული არ არის"), city)
+            return server.level(find_address(*address), found[0]) if found else NO
+        for where, wanted in ((["ბათუმი: პუშკინის ქუჩა, ტაოს ქუჩა"], YES), (["ბათუმი: ტაოს ქუჩა"], NO), (["ბათუმი: გორგილაძის"], NO),
+                              (["ბათუმი: ტაოს ქუჩა, ადლია"], MAYBE), (["ბათუმი: ტაოს ქუჩა მიმდებარე ქუჩებით"], MAYBE), (["ბათუმი"], MAYBE),
+                              (["ბათუმი: ტაოს ქუჩა და კიდევ 23"], MAYBE), (["მთელი ზონა: ბათუმი, აჭარის სანაპირო და ოზურგეთი"], YES),
+                              (["ხელვაჩაურის მუნიციპალიტეტი: მახო", "მახო: პუშკინის ქუჩა"], MAYBE), (["ქობულეთი: პუშკინის ქუჩა"], NO)):
+            with self.subTest(where=where):
+                self.assertEqual(fits(where), wanted)
+        for state in ("✅ დასრულდა", "✅ სავარაუდოდ დასრულდა", "❌ გაუქმდა"):
+            self.assertEqual(fits(["ბათუმი: პუშკინის ქუჩა"], state=state), NO)
+        self.assertEqual(fits(["ბათუმი: ადლია"], ("Батуми", "", "", "Адлиа")), YES)
+
+    def test_batumi_status_hours(self):
+        def moment(*parts):
+            return datetime(*parts, tzinfo=TBILISI_TIME).timestamp()
+        posted = moment(2026, 12, 30, 13, 22)
+        for text, start, end in (
+            ("01.01, 00:00-მდე", posted, moment(2027, 1, 1)), ("18:00-მდე", posted, moment(2026, 12, 30, 18)),
+            ("02:00-მდე", posted, moment(2026, 12, 31, 2)), ("დრო მითითებული არ არის", posted, None),
+            ("31.12, 15:10–18:30", moment(2026, 12, 31, 15, 10), moment(2026, 12, 31, 18, 30)),
+            ("31.12, 23:00–06:00", moment(2026, 12, 31, 23), moment(2027, 1, 1, 6)),
+            ("30.12, 14:00 – ეტაპობრივი აღდგენა, სავარაუდოდ 01.01, 12:00", moment(2026, 12, 30, 14), moment(2027, 1, 1, 12)),
+            ("30.12, 12:50 – სავარაუდოდ 16:03-მდე", moment(2026, 12, 30, 12, 50), moment(2026, 12, 30, 16, 3)),
+            ("30.12, 11:22-დან, დასრულების დრო უცნობია", moment(2026, 12, 30, 11, 22), None),
+            ("30.12, 21:00 – 02.01", moment(2026, 12, 30, 21), moment(2027, 1, 3))):
+            with self.subTest(text=text):
+                self.assertEqual(sources.status_hours(text, posted), (start, end))
 
     def test_energo_list_is_cut_at_100(self):
         def item(number, hours_ago, area, center):

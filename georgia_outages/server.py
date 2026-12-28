@@ -82,9 +82,6 @@ def report(address: Address) -> dict:
     answers = {name: pool.submit(load, name, fetch, address.city) for s in wanted for name, fetch in s.sources}
     result = {"address": address.describe()}
     for service in wanted:
-        if service.missing:
-            result[service.name] = {"status": "unknown", "reason": service.missing}
-            continue
         rows, checked, errors, as_of = [], [], {}, {}
         for name, _ in service.sources:
             notices, read, error = answers[name].result()
@@ -97,7 +94,9 @@ def report(address: Address) -> dict:
             rows += [(-sure, n.start or 0, describe(n, name, sure))
                      for n in notices if is_coming(n, now) and (sure := level(address, n))]
         rows.sort(key=lambda r: r[:2])
-        about = {"status": "outage" if rows else "unknown" if errors else "clear"}
+        about = {"status": "outage" if rows else "unknown" if errors or service.missing else "clear"}
+        if service.missing and not rows:
+            about["reason"] = service.missing
         if rows:
             about["outages"] = [row for *_, row in rows[:MAX_ROWS]]
         if len(rows) > MAX_ROWS:
@@ -117,7 +116,7 @@ def check_outages(city: str, street: str = "", house: str = "", village: str = "
     """Current and announced power, gas and water outages for an address in Georgia (the country). Returns JSON.
     Names in Russian, English or Georgian; write names from other languages in Latin letters.
     For a village, city is its municipality centre and village is its name.
-    status: outage, clear (the suppliers list none) or unknown (not checked: never say that there is no outage).
+    status: outage, clear (the suppliers list none) or unknown (not checked, or not everything is published: never say that there is no outage).
     as_of: that supplier did not answer now, this is its last list, read at that time: say so.
     match "possible" may be about another place: judge it by the Georgian notice.
     Answer the user in the language of the conversation, not with raw JSON."""
