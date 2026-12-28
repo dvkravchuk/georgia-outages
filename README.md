@@ -1,4 +1,4 @@
-# georgia-outages
+# georgia-outages-mcp
 
 MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
@@ -28,13 +28,13 @@ One tool, `check_outages(city, street, house, village)`. For a village, `city` i
 In MCPHub or any other MCP client (needs [uv](https://docs.astral.sh/uv/)):
 
 ```json
-{ "georgia-outages": { "command": "uvx", "args": ["--from", "git+https://github.com/dvkravchuk/georgia-outages", "georgia-outages"] } }
+{ "georgia-outages": { "command": "uvx", "args": ["--from", "git+https://github.com/dvkravchuk/georgia-outages-mcp", "georgia-outages"] } }
 ```
 
 Check one address from the terminal:
 
 ```sh
-uvx --from git+https://github.com/dvkravchuk/georgia-outages georgia-outages Батуми "Пушкина 141"
+uvx --from git+https://github.com/dvkravchuk/georgia-outages-mcp georgia-outages Батуми "Пушкина 141"
 ```
 
 `georgia-outages --http` serves streamable HTTP on `127.0.0.1:8000/mcp` (`HOST` and `PORT` change that). It has no authorization of its own.
@@ -49,7 +49,7 @@ Energo-Pro and GWP are reported to answer only to Georgian IP addresses. If the 
 {
   "georgia-outages": {
     "command": "uvx",
-    "args": ["--from", "git+https://github.com/dvkravchuk/georgia-outages", "georgia-outages"],
+    "args": ["--from", "git+https://github.com/dvkravchuk/georgia-outages-mcp", "georgia-outages"],
     "env": { "GEORGIA_PROXIES": "http://203.0.113.10:8080, http://user:password@203.0.113.20:3128, 203.0.113.30:80" }
   }
 }
