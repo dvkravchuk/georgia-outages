@@ -1,6 +1,6 @@
 [project]
 name = "georgia-outages"
-version = "2.6.0"
+version = "2.7.0"
 description = "MCP server: power, gas and water outages for an address in Georgia"
 readme = "README.md"
 requires-python = ">=3.11"
