@@ -1,7 +1,7 @@
 {
   "actorSpecification": 1,
   "name": "georgia-outages-mcp",
-  "title": "Georgia (Country) Outages MCP: Power, Gas & Water",
+  "title": "Georgia Outages MCP: Power, Gas & Water",
   "description": "MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. Addresses in English, Russian or Georgian.",
   "version": "2.7",
   "buildTag": "latest",
