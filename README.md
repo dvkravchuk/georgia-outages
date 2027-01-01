@@ -2,7 +2,7 @@
 
 MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
-**[Try it on Apify](https://apify.com/dvkravchuk/georgia-outages-mcp)**: hosted, nothing to install, paid per call. It needs an Apify account.
+**[Try it on Apify](https://apify.com/dvkravchuk/georgia-outages-mcp)**: hosted, nothing to install. It needs an Apify account.
 
 One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. It returns compact JSON, and the agent words the answer in the language of the conversation. For "Батуми, Пушкина 141":
 
@@ -43,7 +43,7 @@ uvx --from git+https://github.com/dvkravchuk/georgia-outages-mcp georgia-outages
 
 Tests: `uv run python -m unittest`.
 
-On [Apify](https://apify.com) the repository builds as a Server Actor: `.actor/` has the definition, the Dockerfile and the start script, which sends Energo-Pro and GWP through Apify's residential proxy in Georgia. There each answered call charges the event `outage-check`; anywhere else nothing is charged.
+On [Apify](https://apify.com) the repository builds as a Server Actor: `.actor/` has the definition, the Dockerfile and the start script, which sends Energo-Pro and GWP through Apify's residential proxy in Georgia. There each answered call reports the event `outage-check`, which costs nothing while the Actor has no price.
 
 ## Georgian proxies
 
