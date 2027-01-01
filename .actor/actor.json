@@ -11,5 +11,18 @@
   "webServerMcpPath": "/mcp",
   "defaultMemoryMbytes": 256,
   "minMemoryMbytes": 256,
-  "maxMemoryMbytes": 1024
+  "maxMemoryMbytes": 1024,
+  "input": {
+    "title": "No input",
+    "description": "This Actor is an MCP server. Connect to its /mcp address, see the Server tab. A run started by hand does nothing.",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {}
+  },
+  "output": {
+    "actorOutputSchemaVersion": 1,
+    "title": "No stored output",
+    "description": "The answers go straight to the MCP client.",
+    "properties": {}
+  }
 }
