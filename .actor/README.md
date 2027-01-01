@@ -8,14 +8,14 @@ Ask your AI assistant: "Is there a power cut at 141 Pushkin Street in Batumi?" T
 
 ## Connect
 
-The address is on the **Server** tab of this page: `https://<owner>--georgia-outages-mcp.apify.actor/mcp`. Send your [Apify API token](https://console.apify.com/settings/integrations) as a Bearer token:
+The address is on the **Server** tab of this page: `https://dvkravchuk--georgia-outages-mcp.apify.actor/mcp`. Send your [Apify API token](https://console.apify.com/settings/integrations) as a Bearer token:
 
 ```json
 {
   "mcpServers": {
     "georgia-outages": {
       "type": "http",
-      "url": "https://<owner>--georgia-outages-mcp.apify.actor/mcp",
+      "url": "https://dvkravchuk--georgia-outages-mcp.apify.actor/mcp",
       "headers": { "Authorization": "Bearer <APIFY_TOKEN>" }
     }
   }
@@ -60,8 +60,7 @@ This is an unofficial tool, not connected with the suppliers. Their sites can ch
 
 ## Cost
 
-- **Outage check**: one event for each call in which at least one supplier answered. An address that is not found costs nothing. The price is on the **Pricing** tab.
-- **Platform usage** of the run that serves you, billed by Apify: computing time while the server is up, and proxy traffic. Energo-Pro and GWP answer only to Georgian addresses, so they are asked through Apify's residential proxy. Answers are kept for 5 minutes.
+The server itself is free. You pay only the **platform usage** of the run that serves you, billed by Apify: computing time while the server is up, and proxy traffic. Energo-Pro and GWP answer only to Georgian addresses, so they are asked through Apify's residential proxy. Answers are kept for 5 minutes.
 
 ## Source code
 
