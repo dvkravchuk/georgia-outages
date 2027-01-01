@@ -1,4 +1,4 @@
-# Georgia Power, Gas & Water Outages MCP
+# Georgia (Country) Outages MCP: Power, Gas & Water
 
 Ask your AI assistant: "Is there a power cut at 141 Pushkin Street in Batumi?" This MCP server checks the lists of the Georgian (the country) power, gas and water suppliers and answers for that address: what is off now, what is announced, and when it ends.
 
