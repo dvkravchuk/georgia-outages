@@ -8,14 +8,14 @@ Ask your AI assistant: "Is there a power cut at 141 Pushkin Street in Batumi?" T
 
 ## Connect
 
-The address is on the **Server** tab of this page: `https://<owner>--georgia-outages-mcp.apify.actor/mcp`. Send your [Apify API token](https://console.apify.com/settings/integrations) as a Bearer token:
+The address is on the **Server** tab of this page: `https://dvkravchuk--georgia-outages-mcp.apify.actor/mcp`. Send your [Apify API token](https://console.apify.com/settings/integrations) as a Bearer token:
 
 ```json
 {
   "mcpServers": {
     "georgia-outages": {
       "type": "http",
-      "url": "https://<owner>--georgia-outages-mcp.apify.actor/mcp",
+      "url": "https://dvkravchuk--georgia-outages-mcp.apify.actor/mcp",
       "headers": { "Authorization": "Bearer <APIFY_TOKEN>" }
     }
   }

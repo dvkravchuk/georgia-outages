@@ -2,6 +2,8 @@
 
 MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. The address can be in Russian, English or Georgian. Read-only, no accounts or keys.
 
+**[Try it on Apify](https://apify.com/dvkravchuk/georgia-outages-mcp)**: hosted, nothing to install, paid per call. It needs an Apify account.
+
 One tool, `check_outages(city, street, house, village)`. For a village, `city` is its municipality centre. It returns compact JSON, and the agent words the answer in the language of the conversation. For "Батуми, Пушкина 141":
 
 ```json
