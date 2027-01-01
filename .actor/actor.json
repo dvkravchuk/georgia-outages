@@ -1,0 +1,15 @@
+{
+  "actorSpecification": 1,
+  "name": "georgia-outages-mcp",
+  "title": "Georgia Power, Gas & Water Outages MCP",
+  "description": "MCP server that tells whether an address in Georgia (the country) has a current or announced power, gas or water outage. Addresses in English, Russian or Georgian.",
+  "version": "2.7",
+  "buildTag": "latest",
+  "dockerfile": "./Dockerfile",
+  "readme": "./README.md",
+  "usesStandbyMode": true,
+  "webServerMcpPath": "/mcp",
+  "defaultMemoryMbytes": 256,
+  "minMemoryMbytes": 256,
+  "maxMemoryMbytes": 1024
+}

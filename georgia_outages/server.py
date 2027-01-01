@@ -11,8 +11,10 @@ from datetime import datetime
 
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
 
-from . import sources
+from . import apify, sources
 from .places import MAYBE, NO, YES, Address, AddressError, find_address, spot_fits, street_fits
 from .sources import TBILISI_TIME, Notice
 
@@ -122,9 +124,17 @@ def check_outages(city: str, street: str = "", house: str = "", village: str = "
     Answer the user in the language of the conversation, not with raw JSON."""
     try:
         answer = report(find_address(city, street, house, village))
+        if any("checked" in about for about in answer.values()):  # at least one supplier has answered
+            apify.charge()
     except AddressError as problem:
         answer = problem.answer
     return json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+
+
+@mcp.custom_route("/", methods=["GET"])
+async def ready(_: Request) -> PlainTextResponse:
+    """Hosts such as Apify ask for this page to see that the server is up."""
+    return PlainTextResponse("georgia-outages: the MCP endpoint is /mcp")
 
 
 def main() -> None:

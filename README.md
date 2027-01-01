@@ -41,6 +41,8 @@ uvx --from git+https://github.com/dvkravchuk/georgia-outages-mcp georgia-outages
 
 Tests: `uv run python -m unittest`.
 
+On [Apify](https://apify.com) the repository builds as a Server Actor: `.actor/` has the definition, the Dockerfile and the start script, which sends Energo-Pro and GWP through Apify's residential proxy in Georgia. There each answered call charges the event `outage-check`; anywhere else nothing is charged.
+
 ## Georgian proxies
 
 Energo-Pro and GWP are reported to answer only to Georgian IP addresses. If the server runs elsewhere, list one or more Georgian proxies in `GEORGIA_PROXIES`, separated by commas, spaces or new lines:

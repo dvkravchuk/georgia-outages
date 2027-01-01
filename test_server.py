@@ -5,11 +5,12 @@ import threading
 import time
 import unittest
 import urllib.request
+from base64 import b64decode
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
-from georgia_outages import proxies, server, sources
+from georgia_outages import apify, proxies, server, sources
 from georgia_outages.places import MAYBE, NO, YES, Spot, find_address, spot_fits
 from georgia_outages.sources import TBILISI_TIME
 
@@ -255,7 +256,7 @@ class Proxies(unittest.TestCase):
 
     def setUp(self):
         proxies.last_good = None
-        self.asked = []
+        self.asked, self.authorizations = [], []
         for target in (patch.object(proxies, "PAUSE", 0.01), patch.object(proxies, "TOTAL_SECONDS", 3),
                        patch.object(proxies, "TRY_SECONDS", 0.5), patch.object(proxies, "STAGGER", 0.2),
                        patch.object(proxies, "DIRECT_STAGGER", 0.2)):
@@ -264,11 +265,12 @@ class Proxies(unittest.TestCase):
 
     def proxy(self, name, *answers):
         """Gives the answers in turn, then the last one for ever: a status, or "hang" or "drip"."""
-        left, asked = list(answers), self.asked
+        left, asked, seen = list(answers), self.asked, self.authorizations
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
                 asked.append(name)
+                seen.append(self.headers["Proxy-Authorization"])
                 self.rfile.read(int(self.headers["Content-Length"]))
                 answer = left.pop(0) if len(left) > 1 else left[0]
                 if answer == "hang":
@@ -311,6 +313,11 @@ class Proxies(unittest.TestCase):
             self.assertEqual(self.get(self.proxy("a", "hang"), self.proxy("b", "hang"), self.proxy("c", 200)), {"data": [1]})
         self.assertLess(time.monotonic() - started, 0.9)
 
+    def test_user_name_with_a_comma(self):
+        """Apify takes the country in the user name, see .actor/start.sh."""
+        self.get("http://groups-RESIDENTIAL%2Ccountry-GE:secret@" + self.proxy("a", 200))
+        self.assertEqual(b64decode(self.authorizations[0].split()[1]), b"groups-RESIDENTIAL,country-GE:secret")
+
     def test_404_is_tried_again(self):
         self.assertEqual(self.get(self.proxy("a", 404, 404, 200), self.proxy("b", 200)), {"data": [1]})
         self.assertEqual(self.asked, ["a", "a", "a"])
@@ -352,6 +359,30 @@ class Proxies(unittest.TestCase):
                 self.assertEqual(proxies.routes(), wanted)
         with patch.dict(os.environ, {"GEORGIA_PROXIES": "socks5://1.2.3.4:1080"}), self.assertRaises(ValueError):
             proxies.routes()
+
+
+class Charging(unittest.TestCase):
+    def calls(self, answer, **environment):
+        asked = []
+        with patch.dict(os.environ, environment), patch.object(server, "report", return_value=answer), \
+                patch.object(apify.urllib.request, "urlopen", side_effect=lambda request, **_: asked.append(request) or open(os.devnull)):
+            server.check_outages("Batumi", "Pushkin")
+        return asked
+
+    def test_only_answers_on_apify_are_charged(self):
+        run = {"ACTOR_RUN_ID": "run1", "APIFY_TOKEN": "token"}
+        good, bad = {"address": {}, "power": {"checked": ["Energo-Pro"]}}, {"address": {}, "power": {"failed": ["Energo-Pro"]}}
+        self.assertEqual(self.calls(good), [])
+        self.assertEqual(self.calls(bad, **run), [])
+        request, = self.calls(good, **run)
+        self.assertEqual(request.full_url, "https://api.apify.com/v2/actor-runs/run1/charge")
+        self.assertEqual(json.loads(request.data), {"eventName": "outage-check", "count": 1})
+
+    def test_a_failed_charge_does_not_lose_the_answer(self):
+        with patch.dict(os.environ, {"ACTOR_RUN_ID": "run1", "APIFY_TOKEN": "token"}), \
+                patch.object(server, "report", return_value={"power": {"checked": ["Energo-Pro"]}}), \
+                patch.object(apify.urllib.request, "urlopen", side_effect=OSError("no")):
+            self.assertIn("Energo-Pro", server.check_outages("Batumi", "Pushkin"))
 
 
 if __name__ == "__main__":
